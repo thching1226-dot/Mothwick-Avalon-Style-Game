@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1B1621">
+  <title>Thornglass</title>
+  <meta name="description" content="A medieval party game of secret roles for 5 to 10 people, each on their own phone.">
+  <link rel="icon" href="/art/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="/art/icon-192.png">
+  <link rel="manifest" href="/app.webmanifest">
+  <link rel="preload" href="/fonts/grenze-gotisch.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/art/rose.webp" as="image">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div id="light" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+  <div id="app">
+    <header id="bar"></header>
+    <div id="scene"></div>
+    <main id="stage"><noscript>Thornglass needs JavaScript turned on.</noscript></main>
+  </div>
+  <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+  <dialog id="ending" aria-labelledby="ending-title">
+    <div class="screen"></div>
+    <div class="caption"><h2 id="ending-title"></h2><p></p></div>
+    <button class="btn line" data-do="endingDone"></button>
+  </dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

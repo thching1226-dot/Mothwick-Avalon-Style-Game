@@ -1,0 +1,118 @@
+"""Sound effects, laid end to end in one file with a table of where each begins."""
+import json, os
+import numpy as np
+from synth import *
+import synth
+
+def shard(f0, vel=1., dur=.5, bounces=3, g=None):
+    """A bit of plate glass knocked on stone: free-plate modes, and the quick rattle as it settles."""
+    g = g or synth.rng; n = int(dur * SR); y = np.zeros(n); at = 0.; v = vel; gap = g.uniform(.03, .07)
+    modes = [(r * g.uniform(.96, 1.04), a, d) for r, a, d in ((1, 1, .055), (1.73, .8, .042), (2.33, .7, .034), (3.03, .5, .026), (3.89, .42, .02), (4.98, .3, .014), (6.1, .2, .01))]
+    for b in range(bounces):
+        i = int(at * SR); k = n - i
+        if k < 100: break
+        t = np.arange(k) / SR
+        for r, a, d in modes:
+            f = f0 * r
+            if f > 17000: continue
+            y[i:] += a * v * np.sin(2 * np.pi * f * t + g.uniform(0, 6.28)) * np.exp(-t / (d * g.uniform(.7, 1.4) * (3000 / max(f0, 1500)) ** .4)) * g.uniform(.4, 1)
+        c = int(.0016 * SR); y[i:i + c] += g.normal(0, 1, c) * np.hanning(c) * v * .9
+        at += gap; gap *= g.uniform(.45, .7); v *= g.uniform(.4, .62)
+    return y
+
+def shower(count, spread, lo, hi, dur, seed, size=1.):
+    g = np.random.default_rng(seed); n = int(dur * SR); L, R = np.zeros(n), np.zeros(n)
+    for _ in range(count):
+        at = g.exponential(spread); s = shard(np.exp(g.uniform(np.log(lo), np.log(hi))), g.uniform(.2, 1) ** 1.6, g.uniform(.12, .4), g.integers(1, 4), g); i = int(at * SR); k = min(len(s), n - i)
+        if k <= 0: continue
+        p = g.uniform(0, np.pi / 2); L[i:i + k] += s[:k] * np.cos(p); R[i:i + k] += s[:k] * np.sin(p)
+    return np.stack([L, R]) * size
+
+def crash(seed, dur=1.7):
+    g = np.random.default_rng(seed); n = int(dur * SR); t = np.arange(n) / SR
+    y = shower(260, .055, 1500, 9000, dur, seed) * .30 + shower(120, .26, 2300, 11000, dur, seed + 1) * .20
+    crack = band(g.normal(0, 1, (2, n)), 2200, None) * np.exp(-t / .028) * 1.5 + band(g.normal(0, 1, (2, n)), 600, 3500) * np.exp(-t / .016) * 1.2
+    thud = (np.sin(2 * np.pi * 118 * t * (1 - .1 * t)) * np.exp(-t / .05) + .6 * np.sin(2 * np.pi * 73 * t) * np.exp(-t / .09)) * 1.3
+    lead = sum(np.sin(2 * np.pi * f * t + p) * np.exp(-t / d) * a for f, d, a, p in ((310, .05, .4, 0), (520, .035, .3, 1), (790, .03, .22, 2)))
+    return y + crack + thud + lead
+
+def rock(f=210, seed=0, dur=.6):
+    g = np.random.default_rng(seed); t = T(dur); y = np.zeros(len(t))
+    for r, a, d in ((1, 1, .035), (1.9, .7, .022), (2.7, .6, .016), (4.3, .5, .010), (6.4, .35, .007), (9.1, .2, .004)): y += a * np.sin(2 * np.pi * f * r * g.uniform(.95, 1.05) * t + g.uniform(0, 6)) * np.exp(-t / d)
+    y += band(g.normal(0, 1, len(t)) * np.exp(-t / .006), 700, 7000) * 1.4; grit = band(g.normal(0, 1, len(t)), 2000, 8000) * np.exp(-t / .07) * (g.random(len(t)) > .985) * 5
+    return y + band(grit, 1500, None) * .8
+
+def iron(dur=1.1):
+    t = T(dur); y = np.sin(2 * np.pi * 64 * t * (1 - .15 * t)) * np.exp(-t / .13) * 1.6 + np.sin(2 * np.pi * 131 * t) * np.exp(-t / .06)
+    for f, a, d in ((418, .5, .12), (967, .42, .16), (1534, .36, .11), (2290, .3, .1), (3405, .2, .07), (4720, .14, .05)): y += a * np.sin(2 * np.pi * f * t + synth.rng.uniform(0, 6)) * np.exp(-t / d)
+    return y + band(synth.rng.normal(0, 1, len(t)) * np.exp(-t / .01), 400, 6000) * 1.5
+
+def swish(dur=.62, peak=.66, lo=260, hi=1500):
+    n = int(dur * SR); t = np.linspace(0, 1, n); x = synth.rng.normal(0, 1, n); e = np.exp(-((t - peak) / .17) ** 2) ; y = np.zeros(n); B = 256; ph = 0; z1 = z2 = 0.
+    c = lo + (hi - lo) * np.exp(-((t - peak) / .2) ** 2)
+    for i in range(n): # a resonance that rides up and down with the speed of the hammer
+        w = 2 * np.pi * c[i] / SR; r = 1 - w / 5; z0 = x[i] * w * .6 + 2 * r * np.cos(w) * z1 - r * r * z2; y[i] = z0; z2, z1 = z1, z0
+    return y * e
+
+def puff(dur=.5, seed=0):
+    g = np.random.default_rng(seed); t = T(dur); return band(g.normal(0, 1, len(t)), 90, 900) * np.exp(-t / .06) * np.clip(t / .012, 0, 1) * 1.2 + band(g.normal(0, 1, len(t)), 3000, 9000) * np.exp(-t / .13) * (g.random(len(t)) > .93) * .9 * np.clip(t / .05, 0, 1)
+
+def breeze(dur, seed, whistle=0):
+    synth.rng = np.random.default_rng(seed); n = int(dur * SR); t = np.linspace(0, 1, n); y = gusty(dur, 200, 900) * np.sin(np.pi * t ** .6) ** 1.7
+    if whistle: y += band(synth.rng.normal(0, 1, n), whistle * .985, whistle * 1.015) * 3 * np.sin(np.pi * t ** .7) ** 4
+    return y
+
+def creak(dur, seed, f=(24, 58), body=(330, 610, 980, 1650)):
+    """Wood under load sticks, slips and sticks again; the timber rings with every slip."""
+    g = np.random.default_rng(seed); n = int(dur * SR); x = np.zeros(n); i = 0; t = 0.
+    while i < n: k = t / dur; r = f[0] + (f[1] - f[0]) * np.sin(np.pi * k) ** 1.3 * (1 + .25 * np.sin(9 * k)); x[i] = g.uniform(.4, 1) * np.sin(np.pi * min(1, k * 1.02)) ** .7; s = 1 / (r * g.uniform(.8, 1.25)); t += s; i += int(s * SR)
+    s = g.uniform(.85, 1.2); return sum(reson(x, q * s, 9 + 4 * j, 1 / (1 + .4 * j)) for j, q in enumerate(body)) * 14 + band(x, 1500, 6000) * .5
+
+def step(seed):
+    g = np.random.default_rng(seed); t = T(.34); return band(g.normal(0, 1, len(t)), 60, 420) * np.exp(-t / .035) * 1.3 + band(g.normal(0, 1, len(t)), 900, 4200) * np.exp(-((t - .05) / .035) ** 2) * .22
+
+def chord(notes, kind, length, gap=.0, **k):
+    x = Mix(length, .1)
+    for i, n in enumerate(notes): x.add(kind(n, **k), i * gap, 1, -.5 + i / max(1, len(notes) - 1), 0)
+    return x.dry[:, :x.n]
+
+def build():
+    s = {}
+    for i, f in enumerate((2100, 2700, 3300, 4100, 5000, 6200)): s[f'tink{i}'] = shard(f, 1, .42, 4, np.random.default_rng(i))
+    for i in range(4): s[f'smash{i}'] = shower(26, .035, 1900, 8000, .8, 40 + i) * .9
+    s['break0'], s['break1'] = crash(3), crash(9)
+    for i, f in enumerate((190, 235, 160)): s[f'stone{i}'] = rock(f, i)
+    s['hammer'] = iron(); s['whoosh'] = swish(); s['puff0'], s['puff1'] = puff(.5, 1), puff(.5, 2)
+    s['gust0'], s['gust1'] = breeze(2.6, 5, 620), breeze(2.0, 6)
+    for i in range(4): s[f'creak{i}'] = creak(.45 + .16 * i, 60 + i, (18 + 5 * i, 44 + 9 * i))
+    st = np.zeros(int(3.2 * SR))
+    for i in range(6): a = step(80 + i); k = int((i * .47 + (.03 if i % 2 else 0)) * SR); st[k:k + len(a)] += a * (.55 + .09 * i)
+    s['steps'] = st
+    # the interface: wood, wax, iron, and the bell that calls a vote
+    s['tap'] = tick(820, 1.)[:int(.09 * SR)] + band(synth.rng.normal(0, 1, int(.09 * SR)) * np.exp(-T(.09) / .004), 500, 3000) * .15
+    t = T(.35); s['seal'] = np.sin(2 * np.pi * 96 * t * (1 - .3 * t)) * np.exp(-t / .045) + band(synth.rng.normal(0, 1, len(t)) * np.exp(-t / .018), 200, 1800) * .8
+    sh = creak(.62, 91, (16, 40), (260, 520, 860, 1400)) * .8; th = rock(120, 6, .4) * .5; s['shutter'] = np.concatenate([sh, np.zeros(int(.12 * SR))]); k = int(.40 * SR); q = min(len(th), len(s['shutter']) - k); s['shutter'][k:k + q] += th[:q]
+    a = rock(105, 7, .35) * .8; c = rock(130, 8, .2) * .4; k = int(.045 * SR); a[k:k + len(c)] += c; s['shut'] = a
+    s['toll'] = bell(hz(m('D4')), 5.5, 1.1, .7); s['deal'] = chord([m('D4'), m('A4'), m('D5')], pluck, 2.4, .09, dur=2.2, vel=.9, bright=.55)
+    s['send'] = chord([m('A4'), m('D5'), m('F#5')], pluck, 2.4, .10, dur=2.2, vel=.9, bright=.6); s['held'] = None
+    lo = Mix(2.6, .1); lo.add(strings(m('Eb3'), .5, .03, .3, 4, .4), 0, .5, -.2, 0); lo.add(strings(m('D3'), 1.2, .03, .7, 4, .4), .42, .5, .1, 0); lo.add(drum(52, 1.2, .8, .1, 1.), .42, .7, 0, 0); s['back'] = lo.dry[:, :lo.n]
+    x = Mix(5.2, .1) # sunlight taking hold of a window
+    for i, n in enumerate(('D4', 'A4', 'D5', 'F#5', 'A5', 'D6')): x.add(glass(m(n), 2.4, .5, 1.7), i * .16, .5, -.6 + .24 * i, 0)
+    for i, n in enumerate(('D3', 'A3', 'D4', 'F#4')): x.add(choir(m(n), 2.6, 'ah', 6, .8, 1.6), .5, .55, 0, 0)
+    x.add(bell(hz(m('D5')), 4.5, .8, .8), 1.05, .7, .2, 0); s['held'] = x.dry[:, :x.n]
+    x = Mix(4.2, .1)
+    for n in ('D2', 'Eb2', 'A2'): x.add(strings(m(n), 2.4, .04, 1.3, 5, .45), .05, .6, 0, 0)
+    for n in ('D3', 'Ab3', 'Eb4'): x.add(choir(m(n), 2., 'oh', 6, .3, 1.6), .1, .5, 0, 0)
+    x.add(drum(42, 2.2, 1., .2, 1.5), 0, 1.2, 0, 0); s['lost'] = x.dry[:, :x.n]
+    s['yours'] = chord([m('A4'), m('D5')], pluck, 1.6, .13, dur=1.5, vel=.7, bright=.45)
+    return s
+
+LEVEL = dict(tink=.55, smash=.6, stone=.75, puff=.5, gust=.45, creak=.5, tap=.4, seal=.6, shutter=.5, shut=.55, toll=.55, deal=.5, send=.5, back=.6, held=.62, lost=.72, yours=.42, steps=.5, whoosh=.7, hammer=.85)
+if __name__ == '__main__':
+    out, table, at = [], {}, .25
+    out.append(np.zeros((2, int(.25 * SR))))
+    for name, y in build().items():
+        y = np.atleast_2d(y); y = np.repeat(y, 2, 0) if y.shape[0] == 1 else y; k = name.rstrip('0123456789'); f = int(.004 * SR); y = y.copy(); y[:, -f:] *= np.linspace(1, 0, f)
+        y = y / np.abs(y).max() * LEVEL.get(k, .9); y = np.tanh(y * 1.05) / np.tanh(1.05); d = y.shape[1] / SR; gap = .12 - (d + .12) % .001
+        table[name] = [round(at, 4), round(d, 4)]; out += [y, np.zeros((2, int(round(gap * SR))))]; at += (y.shape[1] + int(round(gap * SR))) / SR
+    y = np.concatenate(out, 1); D = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'public', 'sound'); print('effects', round(at, 1), 's', write(f'{D}/effects.mp3', y, 128), 'KB', len(table)); json.dump(table, open(f'{D}/effects.json', 'w'), separators=(',', ':'))

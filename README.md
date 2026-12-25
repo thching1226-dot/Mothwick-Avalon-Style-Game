@@ -1,0 +1,95 @@
+# Thornglass
+
+A medieval party game of secret roles for 5 to 10 people. Everyone joins from their own phone, with no app to install.
+
+Five stained-glass windows keep the dark out of a chapel. The Vigil needs three of them to hold. The Thorns, hidden among them, need three of them broken. Pick guards, vote, bluff, and work out who to trust. If the Vigil gets there, the Breaker has one last swing: name the Glazier and the Thorns steal the win.
+
+![Phone screens from the game: the start page, a secret card and scenes from the endings](docs/screens.png)
+
+## Put it online
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/thching1226-dot/Mothwick-Avalon-Style-Game)
+
+1. Press the button and sign in to Render. The free plan is enough.
+2. Wait for the build to finish, then open the address Render gives you.
+3. Start a room and let people scan the QR code. They can be anywhere.
+
+On the free plan the game goes to sleep after 15 quiet minutes, so the first visit can take about a minute to load. Rooms live in memory, so a restart ends any game in progress.
+
+## Play on your own Wi-Fi
+
+You need [Node.js](https://nodejs.org) 20 or newer.
+
+```sh
+npm install
+npm start
+```
+
+Open the "Phones on this Wi-Fi" address it prints. Everyone has to be on the same network. If phones can't connect, allow Node.js through your computer's firewall.
+
+## Try it alone
+
+Start a room and press **Add a bot** until you have five players. Bots only see what a person in their seat would see. To see the four endings without playing, press **Watch the endings** on the first screen.
+
+## Roles
+
+| Role | Side | What they know |
+| --- | --- | --- |
+| Warden | Vigil | Nothing |
+| The Glazier | Vigil | Who the Thorns are, except the Shroud |
+| The Apprentice | Vigil | Who the Glazier is, or two names if the Forger is playing |
+| Thorn | Thorns | The other Thorns, except the Splinter |
+| The Breaker | Thorns | The same, and makes the final guess at the Glazier |
+| The Forger | Thorns | The same, and looks like the Glazier to the Apprentice |
+| The Shroud | Thorns | The same, and is hidden from the Glazier |
+| The Splinter | Thorns | Nothing, and the other Thorns don't know them |
+
+The host turns the extra roles on or off in the lobby. **Omens** is an optional extra: from the second window on, each night can bend one rule, like incense that hides who voted which way.
+
+The full rules are in the game, under **Rules**.
+
+## The four endings
+
+| Ending | Who wins | How |
+| --- | --- | --- |
+| Dawn | Vigil | Three windows hold and the Glazier stays hidden |
+| The hammer | Thorns | Three windows hold, but the Breaker finds the Glazier |
+| The briars | Thorns | Three windows are broken |
+| The last candle | Thorns | Every candle goes out before anyone agrees on a guard |
+
+Each is a short 3D film, worked out live on the phone rather than played from a video:
+
+- Glass is cut along the window's real panes. The pieces fall at 9.81 m/s², meet air resistance, bounce, slide and break again on the stone floor.
+- The lead between the panes bends, stays bent and tears.
+- Sunlight and moonlight project through whatever glass is left, onto the floor and through the dust.
+- Candle flames lean with the draught. The smoke is a small fluid simulation.
+
+Phones set to reduce motion, or without 3D, get the final picture instead.
+
+## Sound
+
+There is a different piece of music for waiting, looking at your card, talking it over, voting, standing guard and the last blow, and one for each ending. The glass you hear landing is triggered by the glass you see landing.
+
+**By default only the host's phone plays the shared sound**, so ten phones at one table don't all play at once. If you're playing from different places, the host can turn on **Play on everyone's phone** under the speaker button. Anyone can switch music or effects on or off for their own phone. Guarding and breaking a window make the same sound, so nobody can listen in.
+
+## If something goes wrong mid-game
+
+- **A phone locks or loses signal:** open the page again and it goes straight back to its seat.
+- **Someone has to leave:** the host gets a button to let a bot play for them. They can take their seat back by reopening the page.
+
+## How it's built
+
+- `src/game.js` has the rules. It decides what each player is allowed to see.
+- `src/rooms.js` handles rooms, seats and timers. `src/bots.js` has the bots.
+- `server.js` serves the page and the live connection.
+- `public/` is what runs on the phone. There is no build step. `physics.js` moves things, `gl.js` draws them, `films.js` stages the scenes and `audio.js` plays the sound.
+- `art/` holds the Python scripts that paint the stained glass. You only need them to change the pictures: `pip install numpy scipy opencv-python`, then run `python art/roles.py`, `python art/chapel.py` and `python art/scene.py`.
+- `sound/` holds the Python scripts that make every instrument, piece and effect from scratch. Run `python sound/music.py` and `python sound/effects.py` (needs `ffmpeg`).
+
+Roles stay on the server. Each phone is sent only its own card, so nobody can cheat by looking at the page's code.
+
+Run the tests with `npm test`. They include checks of the physics against known answers, like free fall, terminal speed and energy never increasing.
+
+## Credits
+
+Fonts are [Grenze Gotisch](https://fonts.google.com/specimen/Grenze+Gotisch) and [Alegreya Sans](https://fonts.google.com/specimen/Alegreya+Sans), both under the SIL Open Font License (texts in `public/fonts`). All artwork, music and sound effects were made for this game. QR codes are drawn by [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator), MIT licence.

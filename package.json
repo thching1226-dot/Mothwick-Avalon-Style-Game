@@ -1,0 +1,14 @@
+{
+  "name": "thornglass",
+  "version": "1.0.0",
+  "description": "A medieval party game of secret roles for 5 to 10 people, each on their own phone.",
+  "type": "module",
+  "private": true,
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": { "ws": "^8.23.4" }
+}
