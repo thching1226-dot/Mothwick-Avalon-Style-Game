@@ -90,13 +90,49 @@ test('lead stays bent after a blow and its fixed edge does not move', () => {
   l.pin.forEach((k, i) => k && near(l.p[i * 3 + 2], -0.18, 1e-6, 'fixed edge'));
 });
 
-test('stems grow to length, keep it, and rest on the stone', () => {
-  const r = room(), rng = seeded(6), s = new Stem([0.1, 1.7, -0.1], [0, 0.3, 0.95], 2.2, 0.012, rng, { room: r });
-  for (let i = 0; i < 1200; i++) { s.grow(2.2 / 700); s.tick(1 / 120); }
-  let len = 0;
-  for (let i = 1; i < s.p.length; i++) len += Math.hypot(...s.p[i].map((x, k) => x - s.p[i - 1][k]));
-  near(len, 2.2, 0.15, 'length');
-  for (const p of s.p) assert.ok(p[1] > -0.01 && Number.isFinite(p[0]), 'fell through the floor');
+const briar = (o = {}) => new Stem([0.1, 2.6, -0.3], [0, 0.1, 1], 2.2, 0.02, seeded(o.seed ?? 6), { room: room(), flower: 1, ...o });
+const raise = (s, seconds = 4, load = 0.03) => {
+  for (let i = 0; i < seconds * 120; i++) { s.grow((s.length / seconds) * (1 / 120)); s.load = load; s.tick(1 / 120, 1.5, i / 120); }
+  return s;
+};
+const joint = (s, i) => [s.p[i * 3], s.p[i * 3 + 1], s.p[i * 3 + 2]];
+const apart = (a, b) => Math.hypot(...a.map((x, k) => x - b[k]));
+
+test('stems grow to length, never stretch, and never sink into the stone', () => {
+  const r = room();
+  for (let seed = 1; seed <= 12; seed++) {
+    const s = raise(briar({ seed, room: r, heading: -1.57 + (seed - 6) * 0.5 }));
+    let len = 0;
+    for (let i = 1; i <= s.n; i++) { const d = apart(joint(s, i), joint(s, i - 1)); len += d; assert.ok(d < s.step + 1e-9, 'a length stretched'); }
+    near(len, 2.2, 1e-6, 'length');
+    for (let i = 0; i <= s.n; i++) { const c = r.probe(...joint(s, i), 0); assert.ok(!c || c.depth < 0.005, `joint ${i} is ${c?.depth} m inside the stone`); }
+  }
+});
+
+test('a growing tip moves smoothly, and a grown stem stays still', () => {
+  for (let seed = 1; seed <= 12; seed++) {
+    const s = briar({ seed, heading: seed * 0.52 }), pace = 2.2 / 4 / 120;
+    let last = null, face = null;
+    for (let i = 0; i < 7 * 120; i++) {
+      s.grow(pace); s.load = 0.03; s.tick(1 / 120, 1.5 + Math.sin(i / 100), i / 120);
+      const t = s.tip(), p = [...t.p], z = [...t.z];
+      if (last) {
+        const moved = apart(p, last), turned = Math.acos(Math.min(1, z[0] * face[0] + z[1] * face[1] + z[2] * face[2]));
+        // it can't outrun its own growth by more than a little sway, or snap to a new angle
+        assert.ok(moved < (i < 4 * 120 ? pace * 1.6 + 0.0004 : 0.0006), `seed ${seed}: the tip jumped ${(moved * 1000).toFixed(2)} mm in one step at ${(i / 120).toFixed(2)} s`);
+        assert.ok(turned < 0.03, `seed ${seed}: the tip snapped round by ${turned} rad`);
+      }
+      last = p; face = z;
+    }
+  }
+});
+
+test('a heavier flower bends its stem further, and the bend balances the load', () => {
+  const s = raise(briar({ clear: 9 })), settle = (load) => { s.load = load; for (let i = 0; i < 900; i++) s.tick(1 / 120); return s.tip().p[1]; }; // straight out into the room, touching nothing
+  const light = settle(0.01), middle = settle(0.02), heavy = settle(0.03);
+  assert.ok(middle < light - 0.0005 && heavy < middle - 0.0005, `${light}, ${middle}, ${heavy} should hang lower each time`);
+  near((light - middle) / (middle - heavy), 1, 0.1, 'small bends are in proportion to the load');
+  for (let k = 0; k < s.v.length; k++) near(s.v[k], 0, 2e-3, 'every joint has settled');
 });
 
 test('a flame leans with the draught, dies in a gust and its wick cools', () => {

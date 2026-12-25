@@ -18,6 +18,7 @@ function theories(view) {
   for (const set of combinations(view.seats.filter((s) => s !== me.id), view.thorns)) {
     const thorns = new Set(set);
     if (kind === 'thorns' && !ids.every((s) => thorns.has(s))) continue;
+    if (me.lit.some((l) => thorns.has(l.on) !== (l.side === 'thorns'))) continue;
     if (kind === 'glaziers' && ids.filter((s) => thorns.has(s)).length !== ids.length - 1) continue;
     let weight = 1;
     for (const l of view.windows) {
@@ -30,7 +31,7 @@ function theories(view) {
   return theories;
 }
 
-const sapprentice = (list, test) => {
+const chance = (list, test) => {
   let yes = 0, all = 0;
   for (const t of list) {
     all += t.weight;
@@ -55,7 +56,7 @@ export function chooseMove(view, rng = Math.random) {
     const known = isThorn ? [] : theories(view);
     const rest = view.seats
       .filter((s) => s !== me.id)
-      .map((s) => ({ s, k: (allies.includes(s) ? 1 : sapprentice(known, (m) => m.has(s))) + rng() * 0.12 }))
+      .map((s) => ({ s, k: (allies.includes(s) ? 1 : chance(known, (m) => m.has(s))) + rng() * 0.12 }))
       .sort((a, b) => a.k - b.k)
       .map((x) => x.s);
     const team = stay ? [] : [me.id];
@@ -74,11 +75,11 @@ export function chooseMove(view, rng = Math.random) {
     // Send a party if it looks nearly as clean as the best one this bot could pick.
     const known = theories(view);
     const best = view.seats
-      .map((s) => [s, s === me.id ? 0 : sapprentice(known, (m) => m.has(s))])
+      .map((s) => [s, s === me.id ? 0 : chance(known, (m) => m.has(s))])
       .sort((a, b) => a[1] - b[1])
       .slice(0, party.length)
       .map(([s]) => s);
-    const clean = (team) => sapprentice(known, (m) => !team.some((s) => m.has(s)));
+    const clean = (team) => chance(known, (m) => !team.some((s) => m.has(s)));
     const good = clean(party) >= clean(best) * 0.75;
     return { type: 'vote', yes: rng() < (good ? 0.92 : 0.12) };
   }
@@ -88,6 +89,20 @@ export function chooseMove(view, rng = Math.random) {
     const mustBreak = held === 2 || broken === 2;
     return { type: 'play', guard: !(mustBreak || rng() < (view.window === 0 ? 0.5 : 0.75)) };
   }
+
+  if (phase === 'lantern' && me.canLight) {
+    // A loyal bot checks whoever it is least sure about. A thorn already knows its friends.
+    if (isThorn) {
+      const strangers = me.canLight.filter((s) => !allies.includes(s));
+      return { type: 'shine', id: pickRandom(strangers.length ? strangers : me.canLight, rng) };
+    }
+    const known = theories(view);
+    const unsure = me.canLight
+      .map((s) => ({ s, k: Math.abs(chance(known, (m) => m.has(s)) - 0.5) + rng() * 0.05 }))
+      .sort((a, b) => a.k - b.k);
+    return { type: 'shine', id: unsure[0].s };
+  }
+  if (phase === 'lit' && view.lantern.holder === me.id) return { type: 'lower' };
 
   if (phase === 'strike' && me.role === 'breaker') {
     // Whoever kept turning down parties with thorns in them probably knew something.

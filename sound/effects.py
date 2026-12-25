@@ -105,9 +105,13 @@ def build():
     for n in ('D3', 'Ab3', 'Eb4'): x.add(choir(m(n), 2., 'oh', 6, .3, 1.6), .1, .5, 0, 0)
     x.add(drum(42, 2.2, 1., .2, 1.5), 0, 1.2, 0, 0); s['lost'] = x.dry[:, :x.n]
     s['yours'] = chord([m('A4'), m('D5')], pluck, 1.6, .13, dur=1.5, vel=.7, bright=.45)
+    # the lantern: an iron handle, a small door, and a flame drawing breath
+    x = Mix(3.6, .1); q = creak(.34, 97, (34, 70), (720, 1240, 2100, 3300)); x.add(q, 0, .30, -.2, 0); x.add(rock(610, 12, .25), .30, .16, .1, 0); x.add(puff(.5, 14), .42, .32, 0, 0)
+    for i, n in enumerate(('D4', 'A4', 'E5', 'A5')): x.add(glass(m(n), 1.7, .35, 1.3), .5 + i * .13, .32, -.4 + .26 * i, 0)
+    s['lantern'] = x.dry[:, :x.n]
     return s
 
-LEVEL = dict(tink=.55, smash=.6, stone=.75, puff=.5, gust=.45, creak=.5, tap=.4, seal=.6, shutter=.5, shut=.55, toll=.55, deal=.5, send=.5, back=.6, held=.62, lost=.72, yours=.42, steps=.5, whoosh=.7, hammer=.85)
+LEVEL = dict(lantern=.55, tink=.55, smash=.6, stone=.75, puff=.5, gust=.45, creak=.5, tap=.4, seal=.6, shutter=.5, shut=.55, toll=.55, deal=.5, send=.5, back=.6, held=.62, lost=.72, yours=.42, steps=.5, whoosh=.7, hammer=.85)
 if __name__ == '__main__':
     out, table, at = [], {}, .25
     out.append(np.zeros((2, int(.25 * SR))))

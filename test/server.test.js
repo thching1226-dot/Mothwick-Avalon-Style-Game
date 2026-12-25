@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { WebSocket } from 'ws';
 import { start } from '../server.js';
 
-const timing = { voteResult: 20, nightResult: 20, bot: () => 2, hostGrace: 60, emptyRoom: 80 };
+const timing = { voteResult: 20, nightResult: 20, bot: () => 2, lit: 2, hostGrace: 60, emptyRoom: 80 };
 
 class Phone {
   constructor(port) {
@@ -86,6 +86,7 @@ test('people join by code, and only the host runs the room', async (t) => {
 test('one person can play a whole game with bots', async (t) => {
   const { chooseMove } = await import('../src/bots.js');
   const { phones: [me] } = await table(t, 1, 6);
+  me.act({ type: 'options', options: { lantern: true } });
   me.act({ type: 'start' });
   const moves = new Set();
   await me.until((p) => {
@@ -101,6 +102,11 @@ test('one person can play a whole game with bots', async (t) => {
     return false;
   }, 'the end');
   assert.ok(me.s.game.winner);
+  const { lights } = me.s.game.lantern;
+  const due = [1, 2, 3].filter((i) => me.s.game.windows[i].result && me.s.game.windows[i + 1].proposals.length);
+  assert.deepEqual(lights.map((l) => l.window), due, 'the lantern came out each time it should');
+  // My phone was only ever told an answer when I was the one looking.
+  for (const m of me.log) for (const l of m.s?.game?.me?.lit ?? []) assert.ok(lights.some((x) => x.by === me.s.you && x.on === l.on));
   assert.equal(Object.keys(me.s.game.roles).length, 7);
 });
 

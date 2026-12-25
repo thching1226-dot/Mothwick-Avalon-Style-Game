@@ -13,7 +13,7 @@ let S = null; // the latest state from the server
 let lan = null; // this computer's Wi-Fi address, when opened as localhost
 const sound = new Sound();
 const linkCode = /^\/([A-Za-z]{4})$/.exec(location.pathname)?.[1].toUpperCase() ?? '';
-const ui = { linked: true, picks: [], strike: null, open: false, seen: false, sheet: null, key: '', name: '', code: linkCode, shown: '', film: null };
+const ui = { linked: true, picks: [], strike: null, light: null, open: false, seen: false, sheet: null, key: '', name: '', code: linkCode, shown: '', film: null };
 
 // ------------------------------------------------------------------- helpers
 
@@ -76,7 +76,7 @@ function put(el, html) {
 
 function person(id, { tag = 'li', cls = '', note = '', mark = '', attrs = '' } = {}) {
   const p = S.players.find((x) => x.id === id);
-  const bits = [note, p && !p.online && !p.stand ? 'lost connection' : '', p?.stand ? 'bot standing in' : ''].filter(Boolean);
+  const bits = [note, S.game?.lantern?.holder === id && S.game.phase !== 'end' ? 'has the lantern' : '', p && !p.online && !p.stand ? 'lost connection' : '', p?.stand ? 'bot standing in' : ''].filter(Boolean);
   const inner = `<span>${named(id)}${bits.length ? `<small>${bits.join(', ')}</small>` : ''}</span>${mark ? `<span class="mark">${mark}</span>` : ''}`;
   return tag === 'button' ? `<li><button class="person ${cls}" ${attrs}>${inner}</button></li>` : `<li class="person ${cls}">${inner}</li>`;
 }
@@ -121,9 +121,19 @@ function casement(open) {
       : '<p class="told">You don’t know of any other Thorns</p>';
     if (S.game.options.splinter) told += '<p>The Splinter is with you too, but you don’t know who.</p>';
   }
+  for (const l of S.game.lantern && S.game.phase !== 'lit' ? m.lit : []) told += `<p>Your lantern showed that ${esc(nameOf(l.on))} is with ${SIDES[l.side].replace('The', 'the')}.</p>`;
   return `<div class="casement ${open ? 'open' : ''}">
     <div class="card" ${open ? '' : 'aria-hidden="true"'}><div class="portrait ${r.side}">${picture(m.role)}</div>
       <div class="words"><h3>${r.name}</h3><p class="side ${r.side}">You’re with ${SIDES[r.side].replace('The', 'the')}</p>${told}<p>${r.about}</p></div></div>
+    <div class="leaf l"></div><div class="leaf r"></div>
+  </div>`;
+}
+// What the lantern showed, behind the same shutters as a card.
+function lit(open) {
+  const { on, side } = me().lit.at(-1);
+  return `<div class="casement ${open ? 'open' : ''}">
+    <div class="card" ${open ? '' : 'aria-hidden="true"'}><div class="portrait ${side}">${picture('lantern')}</div>
+      <div class="words"><p class="told">${esc(nameOf(on))} is with</p><h3 class="${side}">${SIDES[side].replace('The', 'the')}</h3><p>The lantern shows someone’s side, not their role.</p></div></div>
     <div class="leaf l"></div><div class="leaf r"></div>
   </div>`;
 }
@@ -174,7 +184,7 @@ function lobby() {
     return `<li class="person"><span>${p.id === S.you ? `${esc(p.name)} (you)` : esc(p.name)}${note ? `<small>${note}</small>` : ''}</span>
       ${host && p.id !== S.you ? `<button class="x" data-do="remove" data-id="${p.id}" aria-label="Remove ${esc(p.name)}">✕</button>` : ''}</li>`;
   }).join('');
-  const toggles = SETUP.map(([k, title, text]) => `<label class="toggle">${ROLES[k] ? picture(k) : '<i class="none" aria-hidden="true">?</i>'}<b>${title}</b><span>${text}</span>
+  const toggles = SETUP.map(([k, title, text]) => `<label class="toggle">${ROLES[k] || k === 'lantern' ? picture(k) : '<i class="none" aria-hidden="true">?</i>'}<b>${title}</b><span>${text}</span>
     <input type="checkbox" role="switch" data-option="${k}" ${S.options[k] ? 'checked' : ''} ${host ? '' : 'disabled'}></label>`).join('');
   return `<section class="act" data-key="lobby">
     <div class="invite"><div class="qr">${qr(inviteUrl())}</div>
@@ -261,6 +271,38 @@ const screens = {
       <p class="late">${blows}${held && l.breaks ? ' That wasn’t enough to break it.' : ''} ${l.party.includes(S.you) ? 'You were on guard with' : 'On guard:'} ${listNames(l.party.filter((i) => i !== S.you))}.</p>`}`;
   },
 
+  lantern(g) {
+    const holder = g.lantern.holder;
+    if (holder !== S.you) {
+      return `<h2>${named(holder)} has the lantern</h2>
+        <p>${named(holder)} can check one person’s side in secret. Say who you think it should be.</p>
+        ${vista('lantern', 'glow')}
+        <div class="foot">${waitingFor(g.waiting, 'to pick someone')}</div>`;
+    }
+    const people = g.seats.filter((id) => id !== S.you).map((id) => {
+      const can = g.me.canLight.includes(id);
+      return person(id, { tag: 'button', note: can ? record(id) : 'has already held it', attrs: `data-do="light" data-id="${id}" aria-pressed="${ui.light === id}" ${can ? '' : 'aria-disabled="true"'}` });
+    }).join('');
+    return `<h2>You have the lantern. Who will you check?</h2>
+      <p class="hint">Only you will see their side. Everyone sees who you picked, and the lantern goes to them next.</p>
+      <ul class="people">${people}</ul>
+      <div class="foot">${btn(ui.light ? `Check ${esc(nameOf(ui.light))}` : 'Pick one person', 'shine', { off: !ui.light })}</div>`;
+  },
+
+  lit(g) {
+    const { by, on } = g.lantern.lights.at(-1);
+    if (by === S.you) {
+      return `<h2>You turn the lantern on ${esc(nameOf(on))}</h2>
+        <p class="hint">Make sure nobody can see your screen. You can tell the others what you saw, or lie.</p>
+        ${lit(ui.open)}
+        <div class="foot"><div class="pair">${holdButton()}${btn('I’ve seen it', 'lower', { off: !ui.seen })}</div></div>`;
+    }
+    return `<h2>${named(by)} ${by === S.you ? 'turn' : 'turns'} the lantern on ${on === S.you ? 'you' : esc(nameOf(on))}</h2>
+      <p>${named(by)} now knows which side ${on === S.you ? 'you’re' : `${esc(nameOf(on))} is`} on. ${on === S.you ? 'The lantern is yours next.' : `Next, the lantern goes to ${esc(nameOf(on))}.`} Ask what ${named(by)} saw, but it might not be the truth.</p>
+      ${vista('lantern', 'glow')}
+      <div class="foot">${waitingFor(g.waiting, 'to lower it')}</div>`;
+  },
+
   strike(g) {
     const thorns = `<p class="names">${cap(listNames(g.shownThorns))}</p>`;
     if (g.me.role === 'breaker') {
@@ -314,7 +356,9 @@ function log() {
       return `<li><b>${p.leader === S.you ? 'You' : esc(nameOf(p.leader))} picked ${p.leader === S.you ? listNames(p.party).replace(/^you/, 'yourself') : listNames(p.party)}.</b> ${p.approved ? 'Sent' : 'Held back'}, ${p.yes} to ${p.no}.
         ${no === null ? 'Incense hid the votes.' : no.length ? `${cap(listNames(no))} voted to hold.` : 'Nobody voted to hold.'}</li>`;
     }).join('');
-    return `<section><h3>Window ${i + 1}. ${head}</h3><ul class="log">${tries}</ul></section>`;
+    const light = g.lantern?.lights.find((x) => x.window === i);
+    const shone = light ? `<li><b>${named(light.by)} checked ${light.on === S.you ? 'you' : esc(nameOf(light.on))} with the lantern.</b></li>` : '';
+    return `<section><h3>Window ${i + 1}. ${head}</h3><ul class="log">${tries}${shone}</ul></section>`;
   }).join('');
   return rows || '<p>No votes yet. Every guard and every vote will be listed here.</p>';
 }
@@ -351,10 +395,11 @@ function render() {
     ui.key = key;
     ui.picks = g?.phase === 'propose' && g.leader === S.you ? [...g.picks] : [];
     ui.strike = null;
+    ui.light = null;
     ui.open = false;
     ui.salt = Math.floor(Math.random() * 1000);
     toastBox.textContent = '';
-    if (g?.phase === 'reveal' && wasLobby) ui.seen = false;
+    if ((g?.phase === 'reveal' && wasLobby) || g?.phase === 'lit') ui.seen = false;
     if (ui.sheet && !['rules', 'log', 'films', 'sound'].includes(ui.sheet)) closeSheet();
     scrollTo(0, 0);
     nudge();
@@ -369,7 +414,7 @@ function render() {
     ${g && g.phase !== 'reveal' ? '<button class="quiet" data-do="log">Votes</button>' : ''}
     <button class="quiet" data-do="rules">Rules</button><button class="quiet icon" data-do="sound" aria-label="Sound">${sound.music || sound.effects ? '<svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.6L12.5 19V5L7.6 9.5Z"/><path class="w" d="M15.5 9a4 4 0 0 1 0 6M18 6.2a8 8 0 0 1 0 11.6"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.6L12.5 19V5L7.6 9.5Z"/><path class="w" d="m16 9.5 5 5m0-5-5 5"/></svg>'}</button>${playing ? '' : '<button class="quiet" data-do="leave">Leave</button>'}` : '');
 
-  scene.hidden = !!S && (!g || /reveal|end/.test(g.phase));
+  scene.hidden = !!S && (!g || /reveal|end/.test(g.phase) || (g.phase === 'lit' && g.lantern.holder === S.you));
   if (!S) put(scene, '<div class="great" data-key="great"><img src="/art/rose.webp" alt="" width="900" height="900"></div><h1>Thornglass</h1>');
   // Keep the row of windows from giving the result away before the glass does.
   const secret = g?.phase === 'nightResult' && ui.reveal !== key;
@@ -438,6 +483,7 @@ function playEnding(reason, text) {
   };
   if (calm()) return still();
   const film = (ui.film = new Film(el, reason, options, { onTitle: () => caption.classList.add('on'), onEnd: done, sound }));
+  setTimeout(() => { if (ui.job === job) caption.classList.add('on'); }, 13000); // on a very slow phone, don't leave people guessing
   show(film).catch((e) => { console.info('Showing a still instead:', e.message); still(); });
 }
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -459,7 +505,7 @@ ending.addEventListener('close', () => { ui.film?.stop(); ui.film = null; ui.job
 function mood() {
   const g = S?.game;
   if (ending.open) return;
-  sound.scene(!S ? null : !g || !g.me ? 'vespers' : { reveal: 'shutters', propose: 'council', vote: 'ballot', voteResult: 'council', night: 'watch', nightResult: null, strike: 'lastblow', end: 'vespers' }[g.phase]);
+  sound.scene(!S ? null : !g || !g.me ? 'vespers' : { reveal: 'shutters', propose: 'council', vote: 'ballot', voteResult: 'council', night: 'watch', nightResult: null, lantern: 'watch', lit: 'watch', strike: 'lastblow', end: 'vespers' }[g.phase]);
 }
 // The sound that marks a change everyone can see.
 function mark(g, last) {
@@ -471,7 +517,8 @@ function mark(g, last) {
     sound.play(sent ? 'send' : 'back', { gain: 0.8 });
     if (!sent) sound.play('puff', { gain: 0.7, after: 0.35, pan: 0.4 });
   }
-  if (last && g.waiting.includes(S.you) && /propose|night$|strike/.test(g.phase)) sound.play('yours', { gain: 0.8 });
+  if (g.phase === 'lit') sound.play('lantern', { gain: 0.8 });
+  if (last && g.waiting.includes(S.you) && /propose|night$|strike|lantern/.test(g.phase)) sound.play('yours', { gain: 0.8 });
 }
 
 // Fetch every portrait for everyone, so what a phone downloads says nothing about its card.
@@ -479,7 +526,7 @@ let fetched = false;
 function warm() {
   if (fetched) return;
   fetched = true;
-  for (const n of [...Object.keys(ROLES), ...[1, 2, 3, 4, 5].flatMap((i) => [`window-${i}`, `broken-${i}`])]) new Image().src = `/art/${n}.webp`;
+  for (const n of [...Object.keys(ROLES), 'lantern', ...[1, 2, 3, 4, 5].flatMap((i) => [`window-${i}`, `broken-${i}`])]) new Image().src = `/art/${n}.webp`;
   // then the films, one at a time, so they never hold up the game
   if (!calm()) (async () => { for (const n of ['window-1', 'window-2', 'window-3', 'window-4', 'window-5', 'glazier', 'rose']) await preload(n).catch(() => {}); })();
 }
@@ -585,6 +632,12 @@ const actions = {
     render();
   },
   strike: () => act({ type: 'strike', id: ui.strike }),
+  light: ({ id }) => {
+    ui.light = id;
+    render();
+  },
+  shine: () => act({ type: 'shine', id: ui.light }),
+  lower: () => act({ type: 'lower' }),
 };
 
 document.addEventListener('click', (e) => {

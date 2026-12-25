@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createGame, act, advance, viewFor, knglazieredge, setupProblem, thornCount, dealRoles,
-  partySize, breaksNeeded, candlesAt, ROLES, DEFAULT_OPTIONS, RuleError,
+  createGame, act, advance, viewFor, knowledge, setupProblem, thornCount, dealRoles,
+  partySize, breaksNeeded, candlesAt, lanternTargets, ROLES, DEFAULT_OPTIONS, RuleError,
 } from '../src/game.js';
 import { chooseMove } from '../src/bots.js';
 
@@ -61,7 +61,7 @@ test('explains why a game cannot start', () => {
 test('each role is told exactly what it should know', () => {
   const g = begin(10, { ...plain, shroud: true, splinter: true });
   setRoles(g, ['glazier', 'apprentice', 'warden', 'warden', 'warden', 'warden', 'breaker', 'forger', 'shroud', 'splinter']);
-  const ids = (i) => knglazieredge(g, `p${i}`).ids.sort();
+  const ids = (i) => knowledge(g, `p${i}`).ids.sort();
   assert.deepEqual(ids(0), ['p6', 'p7', 'p9']); // no ghost thorn
   assert.deepEqual(ids(1), ['p0', 'p7']); // the glazier and the pretender
   assert.deepEqual(ids(2), []);
@@ -198,12 +198,74 @@ test('omens change one rule for one night', () => {
   assert.deepEqual([p.votes, p.yes, p.no], [null, 0, 5]);
 });
 
+test('the lantern comes out after windows 2, 3 and 4, and tells only its holder', () => {
+  const g = begin(7, { ...plain, lantern: true });
+  setRoles(g, ['glazier', 'apprentice', 'warden', 'warden', 'breaker', 'forger', 'thorn']);
+  const first = g.lantern;
+  assert.equal(first, g.seats[(g.leader + 6) % 7], 'it starts with whoever would lead last');
+  playWindow(g);
+  assert.equal(g.phase, 'propose', 'not after the first window');
+  playWindow(g, ['p4']);
+  assert.equal(g.phase, 'lantern');
+  assert.deepEqual(viewFor(g, first).waiting, [first]);
+
+  const other = g.seats.find((s) => s !== first);
+  assert.throws(() => act(g, other, { type: 'shine', id: first }), /Only the person with the lantern/);
+  assert.throws(() => act(g, first, { type: 'shine', id: first }), /never held/);
+  assert.throws(() => act(g, first, { type: 'shine', id: 'nobody' }), RuleError);
+  assert.equal(viewFor(g, other).me.canLight, undefined);
+  const thorn = first === 'p6' ? 'p5' : 'p6';
+  act(g, first, { type: 'shine', id: thorn });
+  assert.equal(g.phase, 'lit');
+  assert.deepEqual(viewFor(g, first).me.lit, [{ on: thorn, window: 1, side: 'thorns' }]);
+  for (const s of g.seats) {
+    const v = viewFor(g, s);
+    assert.deepEqual(v.lantern.lights, [{ by: first, on: thorn, window: 1 }], 'everyone sees who was checked');
+    if (s !== first) assert.deepEqual(v.me.lit, [], 'nobody else is told the answer');
+  }
+  assert.throws(() => act(g, thorn, { type: 'lower' }), /Only the person with the lantern/);
+  act(g, first, { type: 'lower' });
+  assert.equal(g.phase, 'propose');
+  assert.equal(g.window, 2);
+  assert.equal(g.lantern, thorn, 'it passes to the person who was checked');
+  assert.ok(!lanternTargets(g).includes(first) && !lanternTargets(g).includes(thorn));
+
+  playWindow(g, ['p4']);
+  assert.equal(g.phase, 'lantern');
+  assert.throws(() => act(g, thorn, { type: 'shine', id: first }), /never held/);
+  const loyal = lanternTargets(g).find((s) => ROLES[g.roles[s]].side === 'vigil');
+  act(g, thorn, { type: 'shine', id: loyal });
+  assert.equal(viewFor(g, thorn).me.lit[0].side, 'vigil');
+  act(g, thorn, { type: 'lower' });
+  playWindow(g, ['p4', 'p5']);
+  assert.equal(g.phase, 'end', 'three broken windows end the game before the lantern is used');
+});
+
+test('without the lantern nothing changes, and the Shroud and Splinter cannot hide from it', () => {
+  const g = begin(5);
+  setRoles(g, five);
+  assert.equal(g.lantern, null);
+  assert.equal(viewFor(g, 'p0').lantern, null);
+  playWindow(g);
+  playWindow(g, ['p3']);
+  assert.equal(g.phase, 'propose');
+  for (const role of ['shroud', 'splinter']) {
+    const h = begin(7, { ...plain, lantern: true });
+    const to = lanternTargets(h)[0];
+    playWindow(h);
+    playWindow(h);
+    h.roles[to] = role;
+    act(h, h.lantern, { type: 'shine', id: to });
+    assert.equal(h.lights[0].side, 'thorns');
+  }
+});
+
 test('2,000 bot games all reach a fair ending', () => {
   const wins = {};
   for (let seed = 0; seed < 2000; seed++) {
     const rng = seeded(seed);
     const n = 5 + (seed % 6);
-    const options = { ...DEFAULT_OPTIONS, omens: seed % 2 === 0 };
+    const options = { ...DEFAULT_OPTIONS, omens: seed % 2 === 0, lantern: seed % 4 < 2 };
     if (n >= 7) options.shroud = seed % 3 === 0;
     if (n === 10) options.splinter = true;
     const g = createGame({ players: people(n), options, rng });

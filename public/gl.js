@@ -1,7 +1,7 @@
 // A small renderer for one room: stone, stained glass, lead, wax, flame and the
 // light that passes between them. Distances are metres, light is linear.
 
-const MAXWIN = 3, MAXCANDLE = 6, MAXCAP = 8;
+const MAXWIN = 5, MAXCANDLE = 6, MAXCAP = 8;
 
 // ------------------------------------------------------------------ matrices
 
@@ -19,6 +19,8 @@ export const mat = {
     const z = unit([e[0] - c[0], e[1] - c[1], e[2] - c[2]]), x = unit(cross([Math.sin(roll), Math.cos(roll), 0], z)), y = cross(z, x);
     return { m: new Float32Array([x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, e), -dot(y, e), -dot(z, e), 1]), x, y, z };
   },
+  // position, three directions, scale
+  set(p, x, y, z, s) { return new Float32Array([x[0] * s, x[1] * s, x[2] * s, 0, y[0] * s, y[1] * s, y[2] * s, 0, z[0] * s, z[1] * s, z[2] * s, 0, p[0], p[1], p[2], 1]); },
   // position, quaternion, scale
   place(p, q = [0, 0, 0, 1], s = [1, 1, 1]) {
     const [x, y, z, w] = q;
@@ -49,10 +51,12 @@ uniform vec3 uEye, uSun, uSunCol, uSky, uAmb, uMean[${MAXWIN}];
 uniform vec4 uWin[${MAXWIN}], uCandle[${MAXCANDLE}];
 uniform vec2 uRoof;
 uniform int uWins, uRound, uCandles;
-uniform sampler2D uT0, uT1, uT2, uStoneC, uStoneN, uFloorC, uFloorN;
+uniform sampler2D uT0, uT1, uT2, uT3, uT4, uStoneC, uStoneN, uFloorC, uFloorN;
 uniform float uTime, uGlassGlow;
+uniform int uKey; // which flame casts the stems' shadows
+float blur = 0., keyLight = 1.; // set by whatever is being shaded
 
-vec4 tex(int i, vec2 uv, float lod) { return i == 0 ? textureLod(uT0, uv, lod) : i == 1 ? textureLod(uT1, uv, lod) : textureLod(uT2, uv, lod); }
+vec4 tex(int i, vec2 uv, float lod) { return i == 0 ? textureLod(uT0, uv, lod) : i == 1 ? textureLod(uT1, uv, lod) : i == 2 ? textureLod(uT2, uv, lod) : i == 3 ? textureLod(uT3, uv, lod) : textureLod(uT4, uv, lod); }
 
 // Is the sun or moon clear of the roof across the way, seen from height y?
 float risen(float y) { return smoothstep(-0.13, 0.13, y + uSun.y / max(-uSun.z, 0.02) * uRoof.x - uRoof.y); }
@@ -63,7 +67,7 @@ vec3 sunAt(vec3 p) {
   float t = (p.z - WZ) / -uSun.z;
   if (t < 0.) return vec3(0.);
   vec3 q = p + uSun * t, c = vec3(0.);
-  float soft = t * 0.0125 + 0.004;
+  float soft = t * 0.0125 + 0.004 + blur;
   for (int i = 0; i < uWins; i++) {
     vec2 uv = (q.xy - uWin[i].xy) / uWin[i].zw * vec2(.5, -.5) + .5;
     if (uv.x > 0. && uv.y > 0. && uv.x < 1. && uv.y < 1.) c += tex(i, uv, log2(1. + soft / uWin[i].z * 128.)).rgb;
@@ -77,7 +81,7 @@ vec3 seen(vec3 p, vec3 r, float rough) {
   for (int i = 0; i < uWins; i++) {
     vec2 uv = (q.xy - uWin[i].xy) / uWin[i].zw * vec2(.5, -.5) + .5;
     vec2 e = smoothstep(vec2(-rough), vec2(rough * .4 + .001), uv) * smoothstep(vec2(-rough), vec2(rough * .4 + .001), 1. - uv);
-    c += tex(i, clamp(uv, 0., 1.), log2(1. + rough * t / uWin[i].z * 190.)).rgb * e.x * e.y;
+    if (e.x * e.y > 0.) c += tex(i, clamp(uv, 0., 1.), log2(1. + rough * t / uWin[i].z * 190.)).rgb * e.x * e.y;
   }
   return c * (uSky + uSunCol * uGlassGlow);
 }
@@ -98,7 +102,7 @@ vec3 shade(vec3 p, vec3 n, vec3 alb, float rough, float gloss) {
   }
   for (int i = 0; i < uCandles; i++) {
     vec3 l = uCandle[i].xyz - p; float dd = dot(l, l); l /= sqrt(dd);
-    vec3 c = flameCol * uCandle[i].w / (dd + .0025);
+    vec3 c = flameCol * uCandle[i].w / (dd + .0025); if (i == uKey) c *= keyLight;
     d += c * max(dot(n, l) * .92 + .08, 0.); s += c * ggx(n, v, l, max(rough * rough, .03));
   }
   float fr = .04 + .96 * pow(1. - max(dot(n, v), 0.), 5.);
@@ -136,13 +140,34 @@ layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2)
 uniform mat4 uVP, uM; out vec3 vP, vN; out vec4 vC; out vec2 vM;
 void main() { vec4 p = uM * vec4(aP, 1.); vP = p.xyz; vN = mat3(uM) * aN; vC = aC; vM = aM; gl_Position = uVP * p; }`;
 
+// aP: across the petal, up the petal. aN: which way it faces, how far out it sits, and what it is.
+const ROSE = `layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; uniform mat4 uM; uniform float uOpen;
+vec3 flower(float u, float v) {
+  float az = aN.x, t = aN.y;
+  if (aN.z > 1.5) { float a = u * 3.14159, h = v * 2.9; return vec3(cos(a) * sin(h) * .15, -.10 - cos(3.14159 - h) * .13, sin(a) * sin(h) * .15); } // the hip
+  bool sepal = aN.z > .5;
+  float o = clamp(uOpen * 1.7 - (1. - t) * .7, 0., 1.); o = o * o * (3. - 2. * o); // the outside opens first
+  float L = sepal ? .72 : mix(.56, 1.02, sqrt(t)), th = sepal ? mix(.05, 1.75, o) : mix(.10 + .10 * t, .22 + 1.38 * t * t, o);
+  float r = sepal ? .13 : .02 + .10 * t, y = -.02, top = v * (1. - (sepal ? 0. : .20) * u * u), d = top * L / 5.;
+  for (int i = 0; i < 5; i++) {
+    float s = (float(i) + .5) / 5. * top, a = th * (.30 + .95 * s) - (1. - o) * .62 * s * s + (sepal ? 0. : o * t * 1.1 * s * s * s * s);
+    r += sin(a) * d; y += cos(a) * d;
+  }
+  r = max(r, .012);
+  float w = sepal ? .13 * (1. - v * v) + .01 : mix(.30, .66, t) * sin(3.14159 * (.09 + .74 * v)), curve = mix(r + .05, .75, o * t * .75);
+  float a = clamp(u * w / curve, -2.4, 2.4), c = cos(az), s = sin(az), in_ = r - curve;
+  float x = in_ + cos(a) * curve, z = sin(a) * curve;
+  y += (sepal ? 0. : (-.13 * u * u * o * t * v + .022 * sin(u * 7. + az * 5.) * v * v * o));
+  return vec3(x * c - z * s, y, x * s + z * c);
+}`;
+
 const PROGRAMS = {
   // walls, reveals, floor and anything else cut from stone
   stone: [`
 layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec4 aC; layout(location=3) in vec2 aM;
 uniform mat4 uVP, uM; out vec3 vP, vN; out vec4 vC;
 void main() { vec4 p = uM * vec4(aP, 1.); vP = p.xyz; vN = mat3(uM) * aN; vC = aC; gl_Position = uVP * p; }`, `${LIGHT}
-in vec3 vP, vN; in vec4 vC; out vec4 o; uniform float uHole;
+in vec3 vP, vN; in vec4 vC; out vec4 o; uniform float uHole, uCasting; uniform sampler2D uCast; uniform vec4 uCastBox;
 bool open(vec2 q) {
   for (int i = 0; i < uWins; i++) {
     vec2 d = q - uWin[i].xy;
@@ -163,6 +188,7 @@ void main() {
   vec3 c = pow(fl ? texture(uFloorC, uv).rgb : texture(uStoneC, uv).rgb, vec3(2.2)), m = fl ? texture(uFloorN, uv).rgb : texture(uStoneN, uv).rgb;
   vec2 k = m.rg * 2. - 1.; k *= 1.25;
   n = normalize(n * sqrt(max(1. - dot(k, k), .05)) + t * k.x + b * k.y);
+  if (uHole > .5 && uCasting > .5) { vec2 q = (vP.xy - uCastBox.xy) / uCastBox.zw; if (all(greaterThan(q, vec2(0.))) && all(lessThan(q, vec2(1.)))) keyLight = 1. - .92 * textureLod(uCast, q, 1.1).r; }
   // corners gather less light, and soot
   float ao = 1.;
   if (flat_ && vC.a < .5) ao = .35 + .65 * smoothstep(-.05, .75, vP.z);
@@ -189,7 +215,7 @@ void main() {
   float up = risen(vP.y);
   vec3 L = uSky * (.75 + .5 * w.x + .35) * mix(1., sh, .55) + uSunCol * up * sh * (uGlassGlow * (.8 + w.y) + .05 * pow(m, 12.) + .22 * pow(m, 90.));
   vec3 c = g * L;
-  for (int i = 0; i < uCandles; i++) { vec3 l = uCandle[i].xyz - vP; float d = dot(l, l); l /= sqrt(d); c += flameCol * uCandle[i].w / d * (ggx(n, v, l, .05) + g * .02); }
+  for (int i = 0; i < uCandles; i++) { vec3 l = uCandle[i].xyz - vP; float d = dot(l, l); l /= sqrt(d); c += flameCol * uCandle[i].w / d * (ggx(n, v, l, .05) * (i == uKey ? .12 : 1.) + g * .02); }
   o = vec4(c, 1.);
 }`],
 
@@ -236,11 +262,40 @@ void main() {
   o = vec4(c, mix(.62 + .38 * f, .92, edge));
 }`],
 
+  // A garden rose. Every petal is worked out here from how far the flower has
+  // opened, so it unfurls from a bud instead of being swapped or scaled.
+  rose: [`${ROSE} uniform mat4 uVP; out vec3 vP, vN; out vec4 vC; out float vAO;
+void main() {
+  vec3 p = flower(aP.x, aP.y), a = flower(aP.x + .04, aP.y) - flower(aP.x - .04, aP.y), b = flower(aP.x, min(1., aP.y + .04)) - flower(aP.x, max(0., aP.y - .04));
+  vec3 n = normalize(cross(a, b) + 1e-6), round_ = normalize(p - vec3(0., .15, 0.)); n *= sign(dot(n, round_) + 1e-4);
+  n = normalize(mix(n, round_, .38)); // light scatters between the petals, which softens each one's shading
+  vec4 w = uM * vec4(p, 1.); vP = w.xyz; vN = mat3(uM) * n; gl_Position = uVP * w;
+  float t = aN.y, v = aP.y;
+  vC = aN.z < .5 ? vec4(mix(vec3(.20, .003, .014), mix(vec3(.52, .012, .04), vec3(.62, .03, .065), t), v * v), 1.) : vec4(mix(vec3(.05, .10, .03), vec3(.09, .19, .05), v), 0.);
+  vAO = aN.z < .5 ? mix(.22 + .25 * t, 1., smoothstep(.1, .95, v)) : .8;
+}`, `${LIGHT}
+in vec3 vP, vN; in vec4 vC; in float vAO; out vec4 o;
+void main() {
+  vec3 n = normalize(vN), v = normalize(uEye - vP); if (dot(n, v) < 0.) n = -n;
+  blur = .07; // a flower this size gathers light from all across it
+  vec3 c = shade(vP, n, vC.rgb * vAO, .8, .10);
+  c += vC.rgb * vec3(1.5, .8, .8) * vAO * (sunAt(vP) * uSunCol * (.12 + .4 * max(-dot(n, uSun), 0.)));
+  o = vec4(c, 1.);
+}`],
+  // the outline of stems and flowers, thrown onto the wall by one flame
+  cast: [`${ROSE.replace('layout(location=1)', 'uniform vec3 uLamp; uniform vec4 uCastBox; uniform float uRose; layout(location=1)')}
+void main() {
+  vec3 p = (uM * vec4(uRose > .5 ? flower(aP.x, aP.y) : aP, 1.)).xyz; float t = uLamp.z / max(uLamp.z - max(p.z, 0.), .01);
+  vec2 q = (uLamp.xy + (p.xy - uLamp.xy) * t - uCastBox.xy) / uCastBox.zw; gl_Position = vec4(q * 2. - 1., 0., 1.);
+}`, 'precision highp float; out vec4 o; void main() { o = vec4(1.); }'],
+
   mesh: [VS_MESH, `${LIGHT}
 in vec3 vP, vN; in vec4 vC; in vec2 vM; out vec4 o; uniform float uWax;
 void main() {
   vec3 n = normalize(vN), v = normalize(uEye - vP); if (dot(n, v) < 0. && vM.y < .5) n = -n;
+  bool leaf = vM.y > .2 && vM.y < .3; if (leaf) blur = .02;
   vec3 c = shade(vP, n, vC.rgb, vM.x, vC.a);
+  if (leaf) c += vC.rgb * vec3(1.3, 1.5, .5) * sunAt(vP) * uSunCol * max(-dot(n, uSun), 0.) * .5; // light coming through from behind
   if (uWax > .5) { // wax is cloudy: light wanders through and comes out the far side
     c += vC.rgb * uAmb * 2.5;
     for (int i = 0; i < uCandles; i++) { vec3 l = uCandle[i].xyz - vP; float dd = dot(l, l); l /= sqrt(dd); c += vC.rgb * vec3(1., .82, .62) * flameCol * uCandle[i].w / (dd + .004) * .30 * (dot(n, l) * .35 + .65); }
@@ -294,6 +349,7 @@ void main() {
   for (int i = 0; i < STEPS; i++) { vec3 p = uEye + d * (float(i) + j) * dt; s += sunAt(p) * exp(-.03 * p.y); }
   vec3 c = s * dt * uSunCol * ph * uDust;
   for (int i = 0; i < uCandles; i++) { // a flame's glow in the same air has an exact answer
+    if (i == uKey) continue; // that one stands behind the camera
     vec3 q = uCandle[i].xyz - uEye; float b = dot(q, d), h = sqrt(max(dot(q, q) - b * b, 1e-4));
     c += flameCol * uCandle[i].w * uDust * .16 * (atan((end - b) / h) + atan(b / h)) / (h + .02);
   }
@@ -385,6 +441,19 @@ void main() {
 };
 
 // -------------------------------------------------------------------- shapes
+
+// The petals, sepals and hip of one rose, spiralling out by the golden angle as real ones do.
+export function rosebud(r, petals = 19) {
+  const v = [], ix = [], add = (az, t, kind, nu, nv) => {
+    const at = v.length / 6;
+    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) v.push((i / nu) * 2 - 1, j / nv, 0, az, t, kind);
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const k = at + j * (nu + 1) + i; ix.push(k, k + 1, k + nu + 2, k, k + nu + 2, k + nu + 1); }
+  };
+  for (let k = 0; k < petals; k++) add(k * 2.39996, k / (petals - 1), 0, 5, 5);
+  for (let k = 0; k < 5; k++) add(k * 1.25664 + 0.3, 1, 1, 2, 5);
+  add(0, 1, 2, 9, 5);
+  return r.buffer(new Float32Array(v), [3, 3], 6, new Uint32Array(ix));
+}
 
 export class Shape {
   constructor() { this.v = []; this.i = []; }
@@ -557,6 +626,8 @@ export class Renderer {
     if (index) { gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.DYNAMIC_DRAW); m.count = index.length; }
     gl.bindVertexArray(null);
   }
+  // Send only the part of a changing shape that has changed.
+  patch(m, data, from, to) { const gl = this.gl; gl.bindBuffer(gl.ARRAY_BUFFER, m.vb); gl.bufferSubData(gl.ARRAY_BUFFER, from * 4, data, from, to - from); }
   shape(s, dynamic = false) { return this.buffer(new Float32Array(s.v), [3, 3, 4, 2], 12, new Uint32Array(s.i), dynamic); }
   draw(m) {
     const gl = this.gl;
@@ -621,24 +692,36 @@ export class Renderer {
       uVP: VP, uEye: cam.eye, uSun: sun, uSunCol: s.sun.colour, uSky: s.sky.through, uAmb: s.ambient, uRoof: s.sun.roof ?? [10, -100], uGlassGlow: s.sky.glow ?? 0.1,
       uWins: wins.length, uRound: wins[0]?.round ? 1 : 0, uWin: pad(wins, MAXWIN, [(w) => w.at[0], (w) => w.at[1], (w) => w.half[0], (w) => w.half[1]]), uMean: pad(wins, MAXWIN, [0, 1, 2].map((k) => (w) => w.mean?.[k] ?? 0)),
       uCandles: lit.length, uCandle: pad(lit, MAXCANDLE, [(c) => c.at[0], (c) => c.at[1], (c) => c.at[2], (c) => c.power]),
-      uT0: this.targets.cover0?.t ?? none.t, uT1: this.targets.cover1?.t ?? none.t, uT2: this.targets.cover2?.t ?? none.t,
+      uT0: this.targets.cover0?.t ?? none.t, uT1: this.targets.cover1?.t ?? none.t, uT2: this.targets.cover2?.t ?? none.t, uT3: this.targets.cover3?.t ?? none.t, uT4: this.targets.cover4?.t ?? none.t, uKey: lit.findIndex((c) => c.key),
       uStoneC: s.stone[0], uStoneN: s.stone[1], uFloorC: s.stone[2], uFloorN: s.stone[3],
       uTime: s.time, uCX: view.x, uCY: view.y, uCZ: view.z, uTan: [tan * asp, tan],
       uTop: s.sky.top, uLow: s.sky.low, uCloud: s.sky.cloud ?? 0.6, uDisc: s.sky.disc ?? 0, uDrift: s.sky.drift ?? 0,
     };
 
     if (s.smoke) this.flow(s.smoke);
+    const I = mat.place([0, 0, 0]);
+
+    // the stems' shadows, seen from the flame that lights them
+    const lamp = lit.find((c) => c.key), casts = lamp && s.cast?.length ? this.target('cast', 640, 800, { format: 'RGBA8', mips: true }) : null, box = s.castBox;
+    if (casts) {
+      this.into(casts); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+      this.use('cast', { uLamp: lamp.at, uCastBox: box, uM: I, uRose: 0, uOpen: 0 });
+      for (const m of s.cast) this.draw(m);
+      this.set({ uRose: 1 });
+      for (const q of s.roses ?? []) { this.set({ uM: q.at, uOpen: q.open }); this.draw(q.mesh); }
+      gl.bindTexture(gl.TEXTURE_2D, casts.t); gl.generateMipmap(gl.TEXTURE_2D);
+    }
 
     // 2. the room
     const main = this.target('main', W, H, { depth: true, samples: this.samples }), flat = this.samples ? this.target('flat', W, H) : main;
     this.into(main); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
     gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    const I = mat.place([0, 0, 0]);
-    this.use('stone', { uM: I, uHole: 1 }); this.draw(s.room.wall);
+    this.use('stone', { uM: I, uHole: 1, uCasting: casts ? 1 : 0, uCast: casts?.t ?? none.t, uCastBox: box ?? [0, 0, 1, 1] }); this.draw(s.room.wall);
     this.set({ uHole: 0 }); this.draw(s.room.rest);
     for (const m of s.meshes ?? []) if (m.stone) { this.set({ uM: m.at ?? I }); this.draw(m.mesh); }
     this.use('mesh', { uWax: 0, uM: I });
     for (const m of s.meshes ?? []) if (!m.stone && !m.hidden) { this.set({ uM: m.at ?? I, uWax: m.wax ? 1 : 0 }); this.draw(m.mesh); }
+    if (s.roses?.length) { this.use('rose', {}); for (const q of s.roses) { this.set({ uM: q.at, uOpen: q.open }); this.draw(q.mesh); } }
     for (const w of wins) {
       this.use('lead', { uLead: w.lead, uHasStone: w.carved ? 1 : 0, uCarved: w.carved ?? none.t }); this.draw(w.net);
       this.use('pane', { uGlass: w.glass, uShadow: this.targets[`cover${wins.indexOf(w)}`].t }); this.draw(w.panes);

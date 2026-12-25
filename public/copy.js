@@ -17,6 +17,7 @@ export const SETUP = [
   ['forger', 'The Forger', 'A Thorn who looks like the Glazier to the Apprentice.'],
   ['shroud', 'The Shroud', 'A Thorn the Glazier can’t see.'],
   ['splinter', 'The Splinter', 'A Thorn who doesn’t know the other Thorns. Helps the Vigil.'],
+  ['lantern', 'The lantern', 'Lets one player at a time check whose side someone is on. Best with 7 or more.'],
   ['omens', 'Omens', 'From the second window on, each night can bend one rule.'],
 ];
 
@@ -51,5 +52,8 @@ export const RULES = `
   </ul>
   <h3>The last blow</h3>
   <p>Once three windows hold, the Thorns show themselves. They talk it over, then the Breaker names one person as the Glazier. If that’s right, the Thorns steal the win.</p>
+  <h3>The lantern, if it’s switched on</h3>
+  <p>One player starts with it. After the second, third and fourth windows, whoever holds it picks someone and secretly sees whether they’re with the Vigil or the Thorns.</p>
+  <p>Everyone sees who was picked, but not the answer. The holder can tell the truth or lie about it. The lantern then passes to the person who was checked, and nobody can be checked once they’ve held it.</p>
   <h3>Talk</h3>
   <p>Say anything you like, true or not. Never show anyone your card.</p>`;

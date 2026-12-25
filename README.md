@@ -4,7 +4,7 @@ A medieval party game of secret roles for 5 to 10 people. Everyone joins from th
 
 Five stained-glass windows keep the dark out of a chapel. The Vigil needs three of them to hold. The Thorns, hidden among them, need three of them broken. Pick guards, vote, bluff, and work out who to trust. If the Vigil gets there, the Breaker has one last swing: name the Glazier and the Thorns steal the win.
 
-![Phone screens from the game: the start page, a secret card and scenes from the endings](docs/screens.png)
+![Phone screens from the game: the start page, a secret card, the lantern and scenes from the endings](docs/screens.png)
 
 ## Put it online
 
@@ -44,7 +44,10 @@ Start a room and press **Add a bot** until you have five players. Bots only see 
 | The Shroud | Thorns | The same, and is hidden from the Glazier |
 | The Splinter | Thorns | Nothing, and the other Thorns don't know them |
 
-The host turns the extra roles on or off in the lobby. **Omens** is an optional extra: from the second window on, each night can bend one rule, like incense that hides who voted which way.
+The host turns the extra roles on or off in the lobby. There are two optional extras as well:
+
+- **The lantern.** One player starts with it. After the second, third and fourth windows, whoever holds it secretly checks whether one person is with the Vigil or the Thorns. Everyone sees who was checked, but only the holder sees the answer, and they're free to lie about it. The lantern then passes to the person who was checked. Nobody can be checked once they've held it. It's best with seven or more players.
+- **Omens.** From the second window on, each night can bend one rule, like incense that hides who voted which way.
 
 The full rules are in the game, under **Rules**.
 
@@ -62,6 +65,7 @@ Each is a short 3D film, worked out live on the phone rather than played from a 
 - Glass is cut along the window's real panes. The pieces fall at 9.81 m/s², meet air resistance, bounce, slide and break again on the stone floor.
 - The lead between the panes bends, stays bent and tears.
 - Sunlight and moonlight project through whatever glass is left, onto the floor and through the dust.
+- The briars are elastic rods: they grow towards open air, hang under their own weight, stiffen into wood and hook onto the wall. The roses open petal by petal from a bud.
 - Candle flames lean with the draught. The smoke is a small fluid simulation.
 
 Phones set to reduce motion, or without 3D, get the final picture instead.
@@ -88,7 +92,7 @@ There is a different piece of music for waiting, looking at your card, talking i
 
 Roles stay on the server. Each phone is sent only its own card, so nobody can cheat by looking at the page's code.
 
-Run the tests with `npm test`. They include checks of the physics against known answers, like free fall, terminal speed and energy never increasing.
+Run the tests with `npm test`. They include checks of the physics against known answers, like free fall, terminal speed and energy never increasing, and that nothing shakes when it should be still.
 
 ## Credits
 

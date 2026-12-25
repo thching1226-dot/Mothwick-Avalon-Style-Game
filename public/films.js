@@ -3,7 +3,7 @@
 // out its sounds at the moment they happen.
 
 import { World, Room, Lead, Stem, Swing, Flame, seeded, area } from '/physics.js';
-import { Renderer, Shape, mat, preload } from '/gl.js';
+import { Renderer, Shape, mat, preload, rosebud } from '/gl.js';
 
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const mix = (a, b, t) => a + (b - a) * t;
@@ -365,49 +365,71 @@ const films = {
     };
   },
 
-  // Three stones out of the dark, then weeks of briar in a few seconds.
+  // Three stones out of the dark, then weeks of briar in a few seconds. The three
+  // windows the table lost are smashed; the stems push the other two in themselves.
   async threeBroken({ r, asp, emit, windows = [1, 3, 5] }) {
-    const spots = [[-1.3, 2.95], [0, 3.15], [1.3, 2.95]], wins = await Promise.all(spots.map((p, i) => Pane3.make(r, `window-${windows[i]}`, p, [0.56, 1.12])));
-    const room = building(r, wins), brk = new Breakage(r, wins, 21), rng = seeded(77);
+    const spots = [[-1.25, 2.42], [-0.64, 4.72], [0, 2.42], [0.64, 4.72], [1.25, 2.42]], half = [0.51, 1.02];
+    const wins = await Promise.all(spots.map((p, i) => Pane3.make(r, `window-${i + 1}`, p, half)));
+    const room = building(r, wins), brk = new Breakage(r, wins, 21), rng = seeded(77), hit = windows.slice(0, 3).map((n) => n - 1), last = [0, 1, 2, 3, 4].filter((i) => !hit.includes(i));
     const step = r.shape(new Shape().box([-0.62, 0, 0.02], [0.62, 0.34, 0.52], [0.95, 0.95, 0.95, 1], [0.9, 0]));
     const lights = [-0.4, -0.13, 0.15, 0.42].map((x, i) => candle(r, rng, x, 0.34, 0.27, [0.2, 0.3, 0.24, 0.16][i], 0.027));
-    const aim = [[0, [-1.22, 3.1, WZ], [0.9, -0.6, 10.5], 1.0], [2, [1.36, 3.0, WZ], [-1.1, -0.4, 11.5], 2.05], [1, [-0.04, 3.25, WZ], [0.25, -0.9, 12.5], 3.25]];
-    const stones = aim.map(([i, p, v, t]) => ({ i, s: brk.throw(p, v, t, i === 1 ? 0.062 : 0.05) }));
-    const stems = [];
-    wins.forEach((w, i) => { for (let k = 0; k < 8; k++) stems.push({ stem: new Stem([aim.find((a) => a[0] === i)[1][0] + (rng() - 0.5) * 0.3, aim.find((a) => a[0] === i)[1][1] - 0.1 + rng() * 0.14, -0.36], [(rng() - 0.5) * 0.5, 0.2, 0.95], 2.3 + rng() * 2.3, 0.018 + rng() * 0.024, rng, { room: brk.world.room, step: 0.06, glass: WZ }), wait: rng() * 1.5 + (i === 1 ? 0.5 : 0), rate: 0, flower: k < 5 }); });
-    for (const s of stems) s.rate = s.stem.length / (3.9 + rng() * 1.1);
-    const bark = briars(r, stems), bloom = petals(r), grow = 4.7;
+    const times = [1.0, 2.05, 3.25], stones = hit.map((i, k) => {
+      const [x, y] = spots[i], p = [x + (0.06 - x * 0.03), y + 0.12 + 0.05 * k, WZ], v = [-x * 0.6 + 0.25, -0.6 - 0.15 * k, 10.5 + k];
+      return { i, k, p, s: brk.throw(p, v, times[k], k === 2 ? 0.062 : 0.05) };
+    });
+    const grow = 4.6, stems = [], broken = [];
+    // each stem has a direction to spread in, shared out so they cover the wall between the windows
+    wins.forEach((w, i) => {
+      const hole = stones.find((q) => q.i === i)?.p ?? [w.at[0], w.at[1] - 0.05, WZ], late = last.indexOf(i), n = 9;
+      for (let k = 0; k < n; k++) {
+        const up = i % 2 ? 0 : 1, spread = -1.57 + ((k + 0.5) / n - 0.5) * (up ? 5.0 : 4.2) + (rng() - 0.5) * 0.35, trail = Math.abs(spread + 1.57);
+        const at = [hole[0] + (rng() - 0.5) * 0.2, hole[1] + (rng() - 0.5) * 0.16, late < 0 ? -0.4 : -0.46];
+        const stem = new Stem(at, [(rng() - 0.5) * 0.3, 0.1, 1], (1.2 + rng() * 0.95) * (trail < 0.9 ? 1.35 : 1), 0.015 + rng() * 0.016, rng, { room: brk.world.room, heading: spread, clear: -0.1 + rng() * 0.16, hug: 0.045 + rng() * 0.12, flower: k % 3 === 2 ? 0 : 1, look: (rng() - 0.5) * 0.7 });
+        stems.push({ id: stems.length, stem, i, from: grow + (late < 0 ? 0.1 + rng() * 1.1 : 0.55 + late * 0.75 + (k ? 0.25 + rng() * 0.9 : 0)), takes: 3.3 + rng() * 0.9, size: 0.1 + rng() * 0.036, open: 0, bud: 0 });
+      }
+    });
+    const bark = briars(r, stems), bloom = rosebud(r), dust = { count: 200, box: [[-2.4, 0.1, 0.1], [2.4, 6, 5]] };
     let gust = 0, creak = grow;
     return {
       length: 11.5, title: 7.8,
       step(h, t) {
+        const smash = (i, at, v, reach, gain, rate) => { emit('break', { t, gain, pan: wins[i].at[0] * 0.5, rate }); brk.strike(wins[i], at, v, reach, 5 + i * 3); broken.push(i); };
         brk.tick(h, t, (s) => {
-          const { i } = stones.find((q) => q.s === s), w = wins[i];
-          emit('break', { t, gain: i === 1 ? 1 : 0.85, pan: w.at[0] * 0.5, rate: i === 1 ? 0.92 : 1.04 });
-          brk.strike(w, [s.ball.p[0], s.ball.p[1]], s.ball.v, i === 1 ? 0.2 : 0.17, 5 + i * 3); s.ball.v = s.ball.v.map((x) => x * 0.66); gust = 1;
-          if (i === 0) emit('gust', { t: t + 0.05, gain: 0.8, pan: -0.4 });
+          const { i, k } = stones.find((q) => q.s === s);
+          smash(i, [s.ball.p[0], s.ball.p[1]], s.ball.v, k === 2 ? 0.2 : 0.17, k === 2 ? 1 : 0.85, k === 2 ? 0.92 : 1.04);
+          s.ball.v = s.ball.v.map((x) => x * 0.66); gust = 1;
+          if (k === 0) emit('gust', { t: t + 0.05, gain: 0.8, pan: -0.4 });
         });
         knocks(brk.world, emit, t);
         gust *= Math.exp(-h * 0.7);
         const n = stones.filter((q) => q.s.through).length;
         lights.forEach((c, i) => { const was = c.flame.life; c.flame.tick(h, gust * (n * 0.62 + 0.25 * Math.sin(t * 7 + i)) * (1 + i * 0.09)); if (was > 0 && c.flame.life <= 0) emit('puff', { t, gain: 0.5, pan: c.x }); });
-        if (t > grow) {
-          for (const s of stems) if (t > grow + s.wait) { s.stem.grow(s.rate * h); s.stem.tick(h, 0.3, t); }
-          if (t > creak && t < 10) { emit('creak', { t, gain: 0.35 + rng() * 0.3, pan: rng() * 1.4 - 0.7, rate: 0.75 + rng() * 0.5 }); creak = t + 0.35 + rng() * 0.6; }
+        if (t < grow) return;
+        const air = 1.5 + 0.9 * Math.sin(t * 0.9) + 0.5 * Math.sin(t * 1.7 + 1); // night air through the holes
+        for (const s of stems) {
+          const u = (t - s.from) / s.takes;
+          if (u <= 0) continue;
+          if (u < 1) s.stem.grow(((s.stem.length * 6 * u * (1 - u)) / s.takes) * h); // slow to start, slow to finish
+          if (!broken.includes(s.i) && s.stem.tip().p[2] > WZ - 0.03) smash(s.i, s.stem.tip().p, [0.1, -0.5, 2.1], 0.19, 0.6, 1.12); // leaning on the glass until it gives
+          s.bud = smooth(span(u, 0.45, 0.95)); s.open = smooth(span(t, s.from + s.takes * 0.86, s.from + s.takes * 0.86 + 3.4));
+          s.stem.load = s.stem.flower ? 0.026 * s.bud * (0.4 + 0.6 * s.open) : 0;
+          s.stem.tick(h, air, t);
         }
+        if (t > creak && t < 9) { emit('creak', { t, gain: 0.35 + rng() * 0.3, pan: rng() * 1.4 - 0.7, rate: 0.75 + rng() * 0.5 }); creak = t + 0.35 + rng() * 0.6; }
       },
       view(t) {
         brk.frame();
-        const g = smooth(span(t, grow, 10.5)), flash = 0;
-        bark.update(t > grow ? stems : []);
-        const roses = stems.filter((s) => s.flower && s.stem.grown > s.stem.length * 0.8).map((s) => { s.born ??= t; const p = s.stem.p.at(-1), q = s.stem.p.at(-4), k = 0.105 * smooth(span(t, s.born, s.born + 1.3)); return { mesh: bloom, at: mat.place(p, mat.along([p[0] - q[0], p[1] - q[1] + 0.05, p[2] - q[2] + 0.06]), [k, k, k]) }; });
+        const g = smooth(span(t, grow, 9.5));
+        if (t > grow) bark.update();
+        const roses = stems.filter((s) => s.stem.flower && s.bud > 0.02).map((s) => { const q = s.stem.tip(), k = s.size * (0.3 + 0.7 * s.bud); return { id: s.id, mesh: bloom, open: s.open, at: mat.set([0, 1, 2].map((e) => q.p[e] + q.z[e] * k * 0.2), q.x, q.z, [-q.y[0], -q.y[1], -q.y[2]], k) }; });
         return {
-          camera: { eye: [0.12 * Math.sin(t * 0.2), 1.75, 7.3 - t * 0.04 - g * 0.9], at: [0, mix(2.0, 1.9, g), 0], fov: fit(4.05, 5.2, 7.2, asp()) },
-          sun: { dir: sunDir(mix(18, -20, g), mix(40, 33, g)), colour: mix3(MOON.map((x) => x * 1.6), [4.4, 1.2, 0.8], g) },
-          sky: { ...NIGHT, low: mix3(NIGHT.low, [0.14, 0.03, 0.03], g), top: mix3(NIGHT.top, [0.03, 0.008, 0.014], g), through: mix3(NIGHT.through, [0.10, 0.035, 0.05], g), drift: t * 0.02 + g * 2.2 },
-          ambient: mix3([0.011, 0.014, 0.023], [0.045, 0.022, 0.026], g),
-          candles: [...lights, { at: [-1.5, 1.7, 4.6], power: 3.4 * smooth(span(t, 3.6, 5.6)) * (1 + 0.05 * Math.sin(t * 13) + 0.04 * Math.sin(t * 23)) }], windows: wins, room, meshes: [{ mesh: step, stone: true }, ...lights.flatMap((c) => c.meshes), ...brk.meshes(), { mesh: bark.mesh }, ...roses],
-          shards: brk.shards, dust: { count: 200, box: [[-2.4, 0.1, 0.1], [2.4, 4.4, 5]], ...(this.dust ??= {}) }, air: mix(0.035, 0.03, g), exposure: mix(2.0, 1.9, g), bloom: 0.1,
+          camera: { eye: [0.12 * Math.sin(t * 0.2), 2.05, 8.1 - t * 0.03 - g * 0.55], at: [0, 2.62, 0], fov: fit(4.0, 6.7, 7.9, asp()) },
+          sun: { dir: sunDir(mix(16, 5, g), mix(40, 35, g)), colour: mix3(MOON.map((x) => x * 1.6), [3.9, 1.15, 0.8], g) },
+          sky: { ...NIGHT, low: mix3(NIGHT.low, [0.14, 0.03, 0.03], g), top: mix3(NIGHT.top, [0.03, 0.008, 0.014], g), through: mix3(NIGHT.through, [0.10, 0.035, 0.05], g), drift: t * 0.02 + g * 1.2 },
+          ambient: mix3([0.011, 0.014, 0.023], [0.05, 0.03, 0.032], g),
+          candles: [...lights, { key: true, at: [-2.1, 3.7, 4.7], power: 5.6 * smooth(span(t, 3.6, 6.4)) * (1 + 0.012 * Math.sin(t * 5.1) + 0.009 * Math.sin(t * 8.3)) }], windows: wins, room, roses,
+          meshes: [{ mesh: step, stone: true }, ...lights.flatMap((c) => c.meshes), ...brk.meshes(), { mesh: bark.mesh }], cast: t > grow ? [bark.mesh] : [], castBox: [-2.7, 0, 5.4, 6.75],
+          shards: brk.shards, dust, air: mix(0.035, 0.019, g), exposure: mix(2.0, 1.9, g), bloom: 0.1,
         };
       },
     };
@@ -466,58 +488,57 @@ const films = {
   },
 };
 
-// Stems, thorns and leaves rebuilt from where the physics has put them.
+// Bark, thorns and leaves, wrapped round wherever the physics has put the stems.
+// Every joint keeps its own place in the buffer, so settled wood is never redrawn.
 function briars(r, stems) {
-  const mesh = r.buffer(new Float32Array(12), [3, 3, 4, 2], 12, new Uint32Array([0, 0, 0]), true), SIDES = 6;
-  return {
-    mesh,
-    update(list) {
-      if (!list.length) return;
-      const v = [], ix = [], put = (p, n, c, m) => { v.push(p[0], p[1], p[2], n[0], n[1], n[2], c[0], c[1], c[2], c[3], m, 1); return v.length / 12 - 1; };
-      for (const { stem: s } of list) {
-        const n = s.p.length;
-        if (n < 4) continue;
-        let side = [1, 0, 0], last = -1;
-        for (let i = 0; i < n; i++) {
-          const a = s.p[Math.max(0, i - 1)], b = s.p[Math.min(n - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) || 1, d = [(b[0] - a[0]) / l, (b[1] - a[1]) / l, (b[2] - a[2]) / l];
-          const k = side[0] * d[0] + side[1] * d[1] + side[2] * d[2]; side = side.map((x, q) => x - d[q] * k); const sl = Math.hypot(...side) || 1; side = side.map((x) => x / sl);
-          const up = [d[1] * side[2] - d[2] * side[1], d[2] * side[0] - d[0] * side[2], d[0] * side[1] - d[1] * side[0]];
-          const age = (n - i) * s.step, w = s.width * (0.25 + 0.75 * (1 - Math.exp(-age * 2.2))) * (1 + 0.14 * Math.sin(i * 2.4 + s.seed * 9)), old = clamp(age / 1.4);
-          const c = [mix(0.13, 0.16, old), mix(0.26, 0.15, old), mix(0.08, 0.085, old), 0.5], first = v.length / 12;
-          for (let j = 0; j < SIDES; j++) { const q = (j / SIDES) * Math.PI * 2, nn = [0, 1, 2].map((e) => side[e] * Math.cos(q) + up[e] * Math.sin(q)); put([0, 1, 2].map((e) => s.p[i][e] + nn[e] * w), nn, c, 0.6); }
-          if (last >= 0) for (let j = 0; j < SIDES; j++) { const e = (j + 1) % SIDES; ix.push(last + j, last + e, first + e, last + j, first + e, first + j); }
-          last = first;
-          if (i > 1 && i < n - 1 && i % 2 === 0 && age > 0.12) { // a hooked thorn
-            const q = i * 2.4, nn = [0, 1, 2].map((e) => side[e] * Math.cos(q) + up[e] * Math.sin(q)), h = 0.018 + w * 1.1, tc = [0.3, 0.13, 0.09, 0.5];
-            const base = [0, 1, 2].map((e) => s.p[i][e] + nn[e] * w * 0.8), t0 = put(base.map((x, e) => x + d[e] * 0.012), nn, tc, 0.4), t1 = put(base.map((x, e) => x - d[e] * 0.012), nn, tc, 0.4), t2 = put(base.map((x, e) => x + nn[e] * h - d[e] * 0.012), nn, tc, 0.4), sd = [d[1] * nn[2] - d[2] * nn[1], d[2] * nn[0] - d[0] * nn[2], d[0] * nn[1] - d[1] * nn[0]];
-            const t3 = put(base.map((x, e) => x + sd[e] * 0.006), sd, tc, 0.4), t4 = put(base.map((x, e) => x - sd[e] * 0.006), sd.map((x) => -x), tc, 0.4);
-            ix.push(t0, t3, t2, t3, t1, t2, t1, t4, t2, t4, t0, t2);
-          }
-          if (i > 3 && i % 2 === 1 && age > 0.16) { // leaves open a little while after the stem has passed
-            const g = smooth(clamp((age - 0.16) / 0.5)) * (0.085 + 0.04 * Math.sin(i * 1.7 + s.seed * 20)), q = i * 1.9 + s.seed * 8, o = [0, 1, 2].map((e) => side[e] * Math.cos(q) + up[e] * Math.sin(q)), x = [d[1] * o[2] - d[2] * o[1], d[2] * o[0] - d[0] * o[2], d[0] * o[1] - d[1] * o[0]];
-            const lc = [0.07, 0.24, 0.07, 0.6], P = s.p[i], at = (a, b, z) => [0, 1, 2].map((e) => P[e] + o[e] * (w + g * a) + x[e] * g * b + d[e] * g * z), nl = [0, 1, 2].map((e) => d[e] * 0.9 + o[e] * 0.3);
-            const l0 = put(at(0.1, 0, 0), nl, lc, 0.5), l1 = put(at(0.9, 0.55, 0.12), nl, lc, 0.5), l2 = put(at(1.0, 0, -0.06), nl, lc, 0.5), l3 = put(at(0.9, -0.55, 0.12), nl, lc, 0.5), l4 = put(at(2.1, 0, -0.32), nl, lc, 0.5);
-            ix.push(l0, l1, l2, l0, l2, l3, l1, l4, l2, l3, l2, l4);
-          }
-        }
-      }
-      r.update(mesh, new Float32Array(v), new Uint32Array(ix));
-    },
-  };
-}
-
-function petals(r) {
-  const s = new Shape();
-  [[0.32, 3, 0.5, 1.15], [0.6, 4, 0.72, 1.05], [0.9, 5, 1.0, 0.85], [1.2, 6, 1.35, 0.55]].forEach(([w, n, open, tall], k) => {
-    for (let i = 0; i < n; i++) {
-      const c = (i / n) * Math.PI * 2 + k * 0.7, c0 = 0.62 - k * 0.07;
-      s.sheet((u, v) => {
-        const a = c + (u - 0.5) * (Math.PI * 2 / n) * 1.5, curl = v * v, rr = w * (0.18 + 0.82 * Math.sin(v * 1.35)) * (1 - 0.14 * (2 * u - 1) ** 2) + curl * 0.1 * open, y = tall * (v - 0.32 * curl * open) - 0.12 * (2 * u - 1) ** 2 * v;
-        return [Math.cos(a) * rr, y, Math.sin(a) * rr];
-      }, 6, 6, [c0, 0.014, 0.035, 0.45], [0.7, 1]);
+  const SIDES = 7, RING = SIDES, THORN = 5, LEAF = 15, F = 12, ix = [], most = stems.map(({ stem }) => Math.ceil(stem.length / stem.step) + 1);
+  let count = 0;
+  const slot = most.map((m) => { const at = []; for (let i = 0; i <= m; i++) { at.push(count); count += RING + (i % 2 ? LEAF : THORN); } return at; });
+  slot.forEach((at, s) => {
+    for (let i = 0; i <= most[s]; i++) {
+      const a = at[i], e = a + RING;
+      if (i) { const l = at[i - 1]; for (let j = 0; j < SIDES; j++) { const k = (j + 1) % SIDES; ix.push(l + j, l + k, a + k, l + j, a + k, a + j); } }
+      if (i % 2) for (let q = 0; q < 3; q++) { const b = e + q * 5; ix.push(b, b + 1, b + 2, b, b + 2, b + 3, b + 1, b + 4, b + 2, b + 3, b + 2, b + 4); } else ix.push(e, e + 3, e + 2, e + 3, e + 1, e + 2, e + 1, e + 4, e + 2, e + 4, e, e + 2);
     }
   });
-  return r.shape(s);
+  const v = new Float32Array(count * F), mesh = r.buffer(v, [3, 3, 4, 2], F, new Uint32Array(ix), true), clean = stems.map(() => 0);
+  let k = 0;
+  const put = (x, y, z, a, b, c, R, G, B, gloss, rough, kind) => { v[k] = x; v[k + 1] = y; v[k + 2] = z; v[k + 3] = a; v[k + 4] = b; v[k + 5] = c; v[k + 6] = R; v[k + 7] = G; v[k + 8] = B; v[k + 9] = gloss; v[k + 10] = rough; v[k + 11] = kind; k += F; };
+  // One leaflet: two halves folded along the midrib, with a drooping point.
+  const blade = (x, y, z, ax, ay, az, bx, by, bz, nx, ny, nz, g, c, tint) => {
+    const P = (a, b, n) => put(x + (ax * a + bx * b + nx * n) * g, y + (ay * a + by * b + ny * n) * g, z + (az * a + bz * b + nz * n) * g, nx + bx * b * 0.7, ny + by * b * 0.7, nz + bz * b * 0.7, c * 0.075 * tint, c * 0.24, c * 0.055, 0.32, 0.55, 0.25);
+    P(0, 0, 0); P(0.45, 0.33, 0.05); P(0.5, 0, -0.03); P(0.45, -0.33, 0.05); P(1.05, 0, -0.16);
+  };
+  return {
+    mesh,
+    update() {
+      stems.forEach(({ stem: s }, q) => {
+        if (s.grown <= 0) return;
+        const { p, f, n } = s, from = clean[q], rate = s.seed * 20;
+        for (let i = from; i <= most[q]; i++) {
+          k = slot[q][i] * F;
+          const j = Math.min(i, n) * 3, a = Math.min(i, n - 1) * 9, age = i > n ? 0 : s.age(i), x = p[j], y = p[j + 1], z = p[j + 2], old = clamp(age / 1.3), X0 = f[a], X1 = f[a + 1], X2 = f[a + 2], Y0 = f[a + 3], Y1 = f[a + 4], Y2 = f[a + 5], Z0 = f[a + 6], Z1 = f[a + 7], Z2 = f[a + 8];
+          const w = s.thick(age) * (1 + 0.09 * Math.sin(i * 2.4 + rate) * old) * (s.flower ? 1 : clamp(age / 0.12)), R = mix(0.15, 0.17, old), G = mix(0.23, 0.165, old), B = mix(0.07, 0.085, old);
+          for (let e = 0; e < SIDES; e++) { const c = Math.cos((e / SIDES) * 6.28319), d = Math.sin((e / SIDES) * 6.28319), nx = X0 * c + Y0 * d, ny = X1 * c + Y1 * d, nz = X2 * c + Y2 * d, m = e % 2 ? 0.86 : 1.1; put(x + nx * w, y + ny * w, z + nz * w, nx, ny, nz, R * m, G * m, B * m, 0.4, 0.62, 1); }
+          const turn = i * 2.39996 + rate, c = Math.cos(turn), d = Math.sin(turn), ox = X0 * c + Y0 * d, oy = X1 * c + Y1 * d, oz = X2 * c + Y2 * d;
+          if (i % 2 === 0) { // a hooked thorn, pointing back down the stem
+            const g = i ? smooth(span(age, 0.05, 0.3)) : 0, h = (0.02 + w * 1.25) * g, l = 0.017 * g, bx = x + ox * w * 0.8, by = y + oy * w * 0.8, bz = z + oz * w * 0.8, sx = Z1 * oz - Z2 * oy, sy = Z2 * ox - Z0 * oz, sz = Z0 * oy - Z1 * ox, t = 0.008 * g;
+            const T = (px, py, pz, a1, a2, a3) => put(px, py, pz, a1, a2, a3, 0.27, 0.11, 0.075, 0.35, 0.45, 0);
+            T(bx + Z0 * l, by + Z1 * l, bz + Z2 * l, ox, oy, oz); T(bx - Z0 * l, by - Z1 * l, bz - Z2 * l, ox, oy, oz); T(bx + ox * h - Z0 * l * 1.2, by + oy * h - Z1 * l * 1.2, bz + oz * h - Z2 * l * 1.2, ox, oy, oz); T(bx + sx * t, by + sy * t, bz + sz * t, sx, sy, sz); T(bx - sx * t, by - sy * t, bz - sz * t, -sx, -sy, -sz);
+          } else { // three leaflets on a stalk, opening once the tip has moved on, with their faces to the light
+            const g = smooth(span(age, 0.13, 0.62)) * (0.078 + 0.03 * Math.sin(i * 1.7 + rate)) * (i > 3 ? 1 : 0), vary = Math.sin(i * 3.1 + rate), tint = 1 + 0.5 * Math.max(0, vary), bright = 0.85 + 0.25 * Math.sin(i * 5.3 + rate);
+            let ax = ox * 0.8 + Z0 * 0.45, ay = oy * 0.8 + Z1 * 0.45 - 0.22, az = oz * 0.8 + Z2 * 0.45 + 0.12, l = Math.hypot(ax, ay, az) || 1; ax /= l; ay /= l; az /= l;
+            let nx = 0.35 * vary, ny = 0.4, nz = 0.9; const m = nx * ax + ny * ay + nz * az; nx -= m * ax; ny -= m * ay; nz -= m * az; l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+            const bx = ny * az - nz * ay, by = nz * ax - nx * az, bz = nx * ay - ny * ax, S = w + g * 0.55, tx = x + ox * w * 0.7 + ax * S, ty = y + oy * w * 0.7 + ay * S, tz = z + oz * w * 0.7 + az * S;
+            blade(tx, ty, tz, ax, ay, az, bx, by, bz, nx, ny, nz, g, bright, tint);
+            for (const e of [1, -1]) { const ux = ax * 0.45 + bx * e * 0.89, uy = ay * 0.45 + by * e * 0.89, uz = az * 0.45 + bz * e * 0.89, vx = ny * uz - nz * uy, vy = nz * ux - nx * uz, vz = nx * uy - ny * ux; blade(tx - ax * g * 0.12, ty - ay * g * 0.12, tz - az * g * 0.12, ux, uy, uz, vx, vy, vz, nx, ny, nz, g * 0.78, bright, tint); }
+          }
+        }
+        r.patch(mesh, v, slot[q][from] * F, (slot[q][most[q]] + RING + (most[q] % 2 ? LEAF : THORN)) * F);
+        while (clean[q] < s.fixed - 1 && s.age(clean[q]) > 2) clean[q]++;
+      });
+    },
+  };
 }
 
 // -------------------------------------------------------------------- player
@@ -600,6 +621,6 @@ export class Film {
 // Compile everything ahead of time, so the first film doesn't stall the moment it matters.
 export async function prepare() {
   const r = renderer();
-  for (const n of ['stone', 'mesh', 'pane', 'lead', 'cover', 'sky', 'shard', 'air', 'dust', 'flame', 'down', 'up', 'final', 'block', 'fluid', 'smoke']) { r.program(n); await new Promise((ok) => setTimeout(ok, 8)); }
+  for (const n of ['stone', 'mesh', 'rose', 'cast', 'pane', 'lead', 'cover', 'sky', 'shard', 'air', 'dust', 'flame', 'down', 'up', 'final', 'block', 'fluid', 'smoke']) { r.program(n); await new Promise((ok) => setTimeout(ok, 8)); }
   await stones(r);
 }

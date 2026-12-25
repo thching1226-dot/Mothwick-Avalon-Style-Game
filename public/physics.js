@@ -160,7 +160,7 @@ export class World {
     const b = {
       p: [c[0], c[1], z], v: [0, 0, 0], q: [0, 0, Math.sin(a / 2), Math.cos(a / 2)], w: [0, 0, 0],
       m, A, I: [lx, ly, lx + ly], local, touch, size: Math.sqrt(A), r: THICK / 2 + this.rng() * 0.006,
-      active, held: false, asleep: false, quiet: 0, parts: null, gone: false, id: this.bodies.length,
+      active, held: false, asleep: false, stir: 1, touched: -1, parts: null, gone: false, id: this.bodies.length,
     };
     this.bodies.push(b);
     return b;
@@ -223,10 +223,14 @@ export class World {
 
     // find corners that are touching stone
     let count = 0, deepest = 0, dn = null, hit = 0;
-    for (const t of b.touch) {
-      const r = rotate2(q, t[0], t[1]);
-      const c = room.probe(p[0] + r[0], p[1] + r[1], p[2] + r[2], b.r);
+    const [qx, qy, qz, qw] = q, X0 = 1 - 2 * (qy * qy + qz * qz), X1 = 2 * (qx * qy + qz * qw), X2 = 2 * (qx * qz - qy * qw), Y0 = 2 * (qx * qy - qz * qw), Y1 = 1 - 2 * (qx * qx + qz * qz), Y2 = 2 * (qy * qz + qx * qw);
+    const reach = b.reach ??= Math.max(...b.touch.map((t) => Math.hypot(t[0], t[1]))) + b.r;
+    if (p[1] > reach && p[2] > reach) { /* out in the open, nothing near enough to touch */ } else for (const t of b.touch) {
+      const x = X0 * t[0] + Y0 * t[1], y = X1 * t[0] + Y1 * t[1], z = X2 * t[0] + Y2 * t[1];
+      if (p[1] + y > b.r && p[2] + z > b.r) continue; // this corner is clear of the floor and the wall
+      const c = room.probe(p[0] + x, p[1] + y, p[2] + z, b.r);
       if (!c) continue;
+      const r = [x, y, z];
       const k = contacts[count++] ?? (contacts[count - 1] = {});
       k.r = r; k.nx = c.nx; k.ny = c.ny; k.nz = c.nz; k.jn = 0; k.jx = 0; k.jy = 0; k.jz = 0;
       const u = cross(w, r), s = (v[0] + u[0]) * c.nx + (v[1] + u[1]) * c.ny + (v[2] + u[2]) * c.nz;
@@ -266,8 +270,9 @@ export class World {
     p[0] += v[0] * h; p[1] += v[1] * h; p[2] += v[2] * h;
     spinQ(q, w, h);
     const e = v[0] * v[0] + v[1] * v[1] + v[2] * v[2] + (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]) * b.A;
-    b.quiet = count && e < 0.0035 ? b.quiet + h : 0;
-    if (b.quiet > 0.2) { b.asleep = true; v.fill(0); w.fill(0); }
+    if (count) { b.touched = this.time; const rub = 1 - 5 * h; w[0] *= rub; w[1] *= rub; w[2] *= rub; } // a rattling chip soon wears itself out
+    b.stir += (e - b.stir) * 14 * h; // how lively it has been lately
+    if (b.stir < 0.004 && this.time - b.touched < 0.03) { b.asleep = true; v.fill(0); w.fill(0); }
     if (p[1] < -4) { b.active = false; b.gone = true; }
   }
 
@@ -407,7 +412,6 @@ export function rotate(q, v) {
   const tx = 2 * (q[1] * v[2] - q[2] * v[1]), ty = 2 * (q[2] * v[0] - q[0] * v[2]), tz = 2 * (q[0] * v[1] - q[1] * v[0]);
   return [v[0] + q[3] * tx + q[1] * tz - q[2] * ty, v[1] + q[3] * ty + q[2] * tx - q[0] * tz, v[2] + q[3] * tz + q[0] * ty - q[1] * tx];
 }
-const rotate2 = (q, x, y) => rotate(q, [x, y, 0]);
 const rotateBack = (q, v) => rotate([-q[0], -q[1], -q[2], q[3]], v);
 const axisZ = (q) => [2 * (q[0] * q[2] + q[3] * q[1]), 2 * (q[1] * q[2] - q[3] * q[0]), 1 - 2 * (q[0] * q[0] + q[1] * q[1])];
 function spinQ(q, w, h) {
@@ -437,10 +441,10 @@ export class Lead {
       const k = j * (nx + 1) + i, at = (a, b) => a >= 0 && b >= 0 && a <= nx && b <= ny && this.in[b * (nx + 1) + a];
       this.pin[k] = !this.in[k] || !at(i - 1, j) || !at(i + 1, j) || !at(i, j - 1) || !at(i, j + 1) ? 1 : 0;
     }
-    this.links = [];
+    const list = [];
     const link = (a, b, k) => {
-      if (!this.in[a] && !this.in[b]) return;
-      this.links.push({ a, b, k, l: this.dist(a, b), l0: this.dist(a, b), torn: false });
+      if ((!this.in[a] && !this.in[b]) || (this.pin[a] && this.pin[b])) return; // nothing here can move
+      list.push([a * 3, b * 3, k, this.dist(a, b), this.pin[a] ? 0 : 1, this.pin[b] ? 0 : 1]);
     };
     for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) {
       const k = j * (nx + 1) + i;
@@ -450,6 +454,10 @@ export class Lead {
       if (i < nx - 1) link(k, k + 2, 0.12);
       if (j < ny - 1) link(k, k + 2 * (nx + 1), 0.12);
     }
+    const n1 = list.length;
+    this.a = Int32Array.from(list, (c) => c[0]); this.b = Int32Array.from(list, (c) => c[1]);
+    this.stiff = Float64Array.from(list, (c) => c[2] / (c[4] + c[5])); this.wa = Float64Array.from(list, (c) => c[4]); this.wb = Float64Array.from(list, (c) => c[5]);
+    this.l = Float64Array.from(list, (c) => c[3]); this.l0 = this.l.slice(); this.links = n1; // torn links are dropped off the end
     this.torn = new Uint8Array(nx * ny);
     this.calm = true;
     this.rest = this.p.slice();
@@ -480,30 +488,29 @@ export class Lead {
       v[k * 3 + 1] -= G * h;
       for (let i = 0; i < 3; i++) { v[k * 3 + i] *= keep; p[k * 3 + i] += v[k * 3 + i] * h; }
     }
+    const { a: A, b: B, stiff, wa, wb, l, l0 } = this;
     for (let it = 0; it < 6; it++) {
-      for (const c of this.links) {
-        if (c.torn) continue;
-        const a = c.a * 3, b = c.b * 3, dx = p[b] - p[a], dy = p[b + 1] - p[a + 1], dz = p[b + 2] - p[a + 2], d = Math.hypot(dx, dy, dz) || 1e-9;
-        const wa = pin[c.a] ? 0 : 1, wb = pin[c.b] ? 0 : 1, sum = wa + wb;
-        if (!sum) continue;
-        const s = ((d - c.l) / d) * c.k * (1 / sum);
-        p[a] += dx * s * wa; p[a + 1] += dy * s * wa; p[a + 2] += dz * s * wa;
-        p[b] -= dx * s * wb; p[b + 1] -= dy * s * wb; p[b + 2] -= dz * s * wb;
+      for (let c = 0; c < this.links; c++) {
+        const a = A[c], b = B[c], dx = p[b] - p[a], dy = p[b + 1] - p[a + 1], dz = p[b + 2] - p[a + 2], d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-9;
+        const s = ((d - l[c]) / d) * stiff[c], sa = s * wa[c], sb = s * wb[c];
+        p[a] += dx * sa; p[a + 1] += dy * sa; p[a + 2] += dz * sa;
+        p[b] -= dx * sb; p[b + 1] -= dy * sb; p[b + 2] -= dz * sb;
         // past its yield point lead takes the new length for good, then parts
         if (it === 5) {
-          if (d > c.l * 1.012) c.l += (d - c.l * 1.012) * 0.6;
-          else if (d < c.l * 0.985) c.l += (d - c.l * 0.985) * 0.35;
-          if (c.l > c.l0 * 1.5) c.torn = true;
+          if (d > l[c] * 1.012) l[c] += (d - l[c] * 1.012) * 0.6;
+          else if (d < l[c] * 0.985) l[c] += (d - l[c] * 0.985) * 0.35;
+          if (l[c] > l0[c] * 1.5) { const e = --this.links; for (const q of [A, B, stiff, wa, wb, l, l0]) q[c] = q[e]; c--; }
         }
       }
     }
     let fast = 0;
-    for (let k = 0; k < pin.length; k++) for (let i = 0; i < 3; i++) {
-      v[k * 3 + i] = (p[k * 3 + i] - prev[k * 3 + i]) / h;
-      fast = Math.max(fast, Math.abs(v[k * 3 + i]));
+    for (let i = 0; i < p.length; i++) {
+      v[i] = (p[i] - prev[i]) / h;
+      const s = v[i] < 0 ? -v[i] : v[i];
+      if (s > fast) fast = s;
     }
     this.awake += h;
-    if (this.awake > 0.5 && fast < 0.02) this.calm = true;
+    if (this.awake > 0.4 && fast < 0.06) this.calm = true;
   }
   // Where a point that was at (x, y) in the flat lattice is now, and how the lattice tilts there.
   at(x, y) {
@@ -517,70 +524,125 @@ export class Lead {
 
 // --------------------------------------------------------------- the briars
 
-// A growing stem: the tip creeps forward and searches in circles, as real
-// climbers do; older wood stiffens; all of it hangs, sags and rests on stone.
+// A climbing stem is a tapering elastic rod, made of short straight lengths. Each
+// joint has the bend it grew with, plus whatever bend its load puts on it: its own
+// weight, the flower, a draught, or stone it leans on. The load at a joint is the
+// turning force of everything further out, and its stiffness goes with the fourth
+// power of its thickness, so old wood barely moves and young tips nod.
+//
+// Lengths can't stretch, because only the angles are ever solved for.
 export class Stem {
-  constructor(start, dir, length, width, rng, { step = 0.05, room = null, glass = null } = {}) {
-    this.glass = glass; // panes still in the window hold the stem on the room side
-    this.step = step; this.length = length; this.width = width; this.room = room;
-    this.p = [[...start], start.map((s, i) => s + dir[i] * step)];
-    this.o = this.p.map((q) => [...q]);
-    this.dir = [...dir]; this.grown = step; this.phase = rng() * 6.28; this.turn = (rng() < 0.5 ? -1 : 1) * (2.2 + rng() * 1.5);
-    this.bias = [(rng() - 0.5) * 0.9, -0.15 - rng() * 0.45, 0.1 * rng()]; this.seed = rng();
-    this.bend = [];
+  constructor(start, dir, length, radius, rng, { step = 0.06, room = null, clear = 0.05, hug = 0.06, heading = -1.57, flower = 0, look = 0 } = {}) {
+    Object.assign(this, { length, radius, step, room, clear, hug, heading, flower, look });
+    const most = Math.ceil(length / step) + 1;
+    this.p = new Float64Array((most + 1) * 3); // where each joint is
+    this.f = new Float64Array(most * 9); // which way each length faces: two sides, then along
+    this.b0 = new Float64Array(most * 2); this.b = new Float64Array(most * 2); this.v = new Float64Array(most * 2);
+    this.p.set(start);
+    const l = Math.hypot(...dir), z = dir.map((x) => x / l), q = Math.hypot(z[1], z[2]);
+    this.f.set([q, (-z[0] * z[1]) / q, (-z[0] * z[2]) / q, 0, z[2] / q, -z[1] / q, ...z]);
+    this.n = 1; this.grown = 0; this.fixed = 0; this.out = false; this.load = 0;
+    this.phase = rng() * 6.28; this.phase2 = rng() * 6.28; this.seed = rng();
+    this.place();
   }
+  // How long ago, in metres of growth, this joint was the tip.
+  age(i) { return Math.max(0, this.grown - i * this.step); }
+  thick(age) { return this.radius * (0.2 + 0.8 * (1 - Math.exp(-1.9 * age))); }
+
   grow(amount) {
     this.grown = Math.min(this.length, this.grown + amount);
-    while ((this.p.length - 1) * this.step < this.grown) {
-      const n = this.p.length, a = this.p[n - 2], b = this.p[n - 1], l = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) || 1;
-      const d = [0, 1, 2].map((i) => (b[i] - a[i]) / l);
-      const s = this.grown * this.turn * 2.6 + this.phase;
-      let e = [d[0] + Math.cos(s) * 0.2 + this.bias[0] * 0.16, d[1] + Math.sin(s) * 0.17 + this.bias[1] * 0.2 - (b[2] > 0.05 ? 0.09 : 0), d[2] + Math.sin(s * 0.7) * 0.12 + this.bias[2] * 0.1 - Math.max(0, b[2] - 0.12) * 0.5 + (b[2] < 0.07 ? 0.34 : 0)]; // reach for open air before anything else
-      const m = Math.hypot(...e); e = e.map((x) => x / m);
-      const q = b.map((x, i) => x + e[i] * this.step);
-      this.p.push(q); this.o.push([...q]);
-      this.bend.push([e[0] - d[0], e[1] - d[1], e[2] - d[2]]);
+    while (this.grown > this.n * this.step + 1e-9) this.joint();
+    this.place();
+  }
+
+  // Start a new length, turning towards wherever the tip wants to go.
+  joint() {
+    const { f, n } = this, i = n;
+    this.placed(i);
+    const k = i * 3, a = (i - 1) * 9, want = this.steer(this.p[k], this.p[k + 1], this.p[k + 2], f[a + 6], f[a + 7], f[a + 8]);
+    const dot = (o) => want[0] * f[a + o] + want[1] * f[a + o + 1] + want[2] * f[a + o + 2];
+    const x = dot(0), y = dot(3), s = Math.hypot(x, y) || 1e-9, turn = Math.min(0.19, Math.atan2(s, dot(6)));
+    this.b0[i * 2] = this.b[i * 2] = (-y / s) * turn;
+    this.b0[i * 2 + 1] = this.b[i * 2 + 1] = (x / s) * turn;
+    this.n++;
+    // Hooked thorns hold where a stem has settled on the wall, and old wood is as good as rigid.
+    for (let j = this.n - 1; j > this.fixed; j--) {
+      const away = this.age(j), z = this.p[j * 3 + 2];
+      if (away > 1.4 || (away > 0.45 && this.out && Math.abs(z - this.hug) < 0.035 && !this.room?.opening(this.p[j * 3], this.p[j * 3 + 1]))) { this.fixed = j; break; }
     }
   }
-  tick(h, wind = 0, t = 0) {
-    const { p, o, step } = this, n = p.length;
-    for (let i = 2; i < n; i++) {
-      const slim = 1 - (i / n) * 0.4, keep = 0.965;
-      for (let k = 0; k < 3; k++) {
-        const v = (p[i][k] - o[i][k]) * keep;
-        o[i][k] = p[i][k];
-        p[i][k] += v + (k === 1 ? -G * slim * h * h : 0) + (k === 0 ? wind * (0.6 + 0.4 * Math.sin(t * 3.1 + i * 0.35 + this.phase)) * (i / n) * h * h : 0);
-      }
+  steer(x, y, z, dx, dy, dz) {
+    const s = this.grown, left = this.length - s;
+    if (z > this.clear) this.out = true;
+    let e;
+    if (!this.out) e = [0.25 * Math.sin(this.phase), 0.12 * Math.cos(this.phase2), 1.4];
+    else {
+      const a = this.heading + 0.5 * Math.sin(s * 1.7 + this.phase) + 0.28 * Math.sin(s * 4.1 + this.phase2), off = z - this.hug, R = this.step / 0.17;
+      // come back to the wall no more steeply than it can still pull out of
+      let ez = off > 0 ? -Math.sin(Math.min(0.75, Math.acos(Math.max(-1, 1 - off / R)))) : Math.min(0.8, -off * 9);
+      let ey = Math.sin(a);
+      const low = 1 - Math.min(1, Math.max(0, (y - 0.05) / 0.4)); // the floor: turn and run along it
+      if (ey < 0) { ey *= 1 - low; ez += low * 0.7; }
+      if (y < 0.06) ey = 0.4;
+      e = [Math.cos(a), ey, ez];
+      if (this.flower) { const k = Math.min(1, Math.max(0, 1 - left / 0.5)), w = k * k * (3 - 2 * k) * 1.6; e = [e[0] * (1 - k) + this.look * w, e[1] * (1 - k) + 0.3 * w, e[2] * (1 - k) + w]; }
     }
-    for (let it = 0; it < 14; it++) {
-      for (let i = 1; i < n; i++) {
-        const a = p[i - 1], b = p[i], dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], d = Math.hypot(dx, dy, dz) || 1e-9;
-        const wa = i > 2 ? 0.5 : 0, wb = i > 1 ? 1 - wa : 0, s = (d - step) / d;
-        a[0] += dx * s * wa; a[1] += dy * s * wa; a[2] += dz * s * wa;
-        b[0] -= dx * s * wb; b[1] -= dy * s * wb; b[2] -= dz * s * wb;
-        if (i < 2 || it > 7) continue; // the last passes only keep its length
-        // woody memory: each length wants to leave the last at the angle it grew
-        const c = p[i - 2], l = Math.hypot(a[0] - c[0], a[1] - c[1], a[2] - c[2]) || 1e-9, m = this.bend[i - 2] ?? [0, 0, 0];
-        const age = Math.min(1, (n - i) / 26), k = 0.16 + 0.62 * age;
-        for (let j = 0; j < 3; j++) b[j] += (a[j] + ((a[j] - c[j]) / l + m[j]) * step - b[j]) * k * 0.5;
-      }
-      if (this.room && it % 2) {
-        for (let i = 2; i < n; i++) {
-          const r = 0.004 + this.width;
-          if (this.glass !== null && i > 5 && p[i][2] < this.glass + r) p[i][2] = this.glass + r;
-          const c = this.room.probe(p[i][0], p[i][1], p[i][2], r);
-          if (!c) continue;
-          p[i][0] += c.nx * c.depth; p[i][1] += c.ny * c.depth; p[i][2] += c.nz * c.depth;
-          for (let k = 0; k < 3; k++) o[i][k] += (p[i][k] - o[i][k]) * 0.6; // rough stone grips it
+    // shoots search in slow circles as they climb
+    const m = Math.hypot(...e), c = 0.13;
+    return [e[0] / m + c * Math.cos(s * 8 + this.phase), e[1] / m + c * Math.sin(s * 8 + this.phase), e[2] / m];
+  }
+
+  // Work out where everything is from the angles, starting at the last joint that can move.
+  place() { for (let i = Math.max(1, this.fixed); i < this.n; i++) this.placed(i); this.placed(this.n); }
+  placed(i) {
+    const { p, f, b, n, step } = this;
+    if (i < n && i > 0) {
+      const part = i === n - 1 ? Math.min(1, Math.max(0, (this.grown - i * step) / step)) : 1; // a new length bends as it lengthens
+      const rx = b[i * 2] * part, ry = b[i * 2 + 1] * part, t = Math.hypot(rx, ry), a = (i - 1) * 9, o = i * 9;
+      if (t < 1e-9) for (let k = 0; k < 9; k++) f[o + k] = f[a + k];
+      else {
+        const x = rx / t, y = ry / t, s = Math.sin(t), c = Math.cos(t), u = 1 - c;
+        for (let k = 0; k < 3; k++) {
+          const X = f[a + k], Y = f[a + 3 + k], Z = f[a + 6 + k];
+          f[o + k] = X * (c + x * x * u) + Y * x * y * u - Z * y * s;
+          f[o + 3 + k] = X * x * y * u + Y * (c + y * y * u) + Z * x * s;
+          f[o + 6 + k] = X * y * s - Y * x * s + Z * c;
         }
       }
     }
-    // wood doesn't stretch: set every length exactly, from the root out
-    for (let i = 2; i < n; i++) {
-      const q = p[i - 1], b = p[i], dx = b[0] - q[0], dy = b[1] - q[1], dz = b[2] - q[2], d = step / (Math.hypot(dx, dy, dz) || 1e-9);
-      b[0] = q[0] + dx * d; b[1] = q[1] + dy * d; b[2] = q[2] + dz * d;
+    if (i > 0) {
+      const l = i === n ? Math.max(0, this.grown - (n - 1) * step) : step, q = i * 3, z = (i - 1) * 9 + 6;
+      for (let k = 0; k < 3; k++) p[q + k] = p[q - 3 + k] + f[z + k] * Math.min(step, l);
     }
   }
+
+  tick(h, wind = 0, t = 0) {
+    const { p, f, b, b0, v, n, step, room } = this;
+    let F0 = 0, F1 = 0, F2 = 0, M0 = 0, M1 = 0, M2 = 0;
+    for (let i = n - 1; i > this.fixed; i--) {
+      const q = (i + 1) * 3, age = this.age(i), r = this.thick(age);
+      // weight and drag of the length beyond this joint, and of what grows on it
+      const l = i === n - 1 ? this.grown - i * step : step;
+      F1 -= G * (1000 * Math.PI * r * r * l + 0.0022 + (i === n - 1 ? this.load : 0));
+      const gust = wind * (0.6 + 0.4 * Math.sin(t * 2.3 + this.phase + i * 0.12));
+      F0 += 0.5 * AIR * 1.1 * (2 * r * step + 0.0035 + (i === n - 1 ? this.load * 0.5 : 0)) * gust * Math.abs(gust);
+      const c = room?.probe(p[q], p[q + 1], p[q + 2], r);
+      if (c) { const push = 160 * Math.min(0.05, c.depth); F0 += c.nx * push; F1 += c.ny * push; F2 += c.nz * push; }
+      const x = p[q] - p[q - 3], y = p[q + 1] - p[q - 2], z = p[q + 2] - p[q - 1];
+      M0 += y * F2 - z * F1; M1 += z * F0 - x * F2; M2 += x * F1 - y * F0;
+      // green shoots are soft; wood takes about a metre of growth to harden
+      const old = Math.min(1, age / 1.2), E = (0.3 + 3 * old * old) * 1e9, bendy = step / (E * 0.785398 * r ** 4), a = (i - 1) * 9, w = 7 + 9 * old;
+      for (let k = 0; k < 2; k++) {
+        const m = M0 * f[a + k * 3] + M1 * f[a + k * 3 + 1] + M2 * f[a + k * 3 + 2], j = i * 2 + k;
+        const to = b0[j] + Math.max(-0.12, Math.min(0.12, m * bendy));
+        v[j] += (w * w * (to - b[j]) - 1.1 * w * v[j]) * h;
+        b[j] += v[j] * h;
+      }
+    }
+    this.place();
+  }
+  // Where a flower sits, and which way it faces.
+  tip() { const a = (this.n - 1) * 9, q = this.n * 3; return { p: this.p.subarray(q, q + 3), x: this.f.subarray(a, a + 3), y: this.f.subarray(a + 3, a + 6), z: this.f.subarray(a + 6, a + 9) }; }
 }
 
 // ----------------------------------------------------- hammers and flames

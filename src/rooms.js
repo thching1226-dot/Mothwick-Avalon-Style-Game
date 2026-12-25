@@ -17,6 +17,7 @@ export const TIMING = {
   voteResult: 6000,
   nightResult: 10_500,
   bot: () => 700 + randomInt(1300),
+  lit: 4200, // long enough to read who a bot turned the lantern on
   hostGrace: 45_000,
   emptyRoom: 30 * 60_000,
 };
@@ -294,7 +295,7 @@ export class Room {
       if (!(p.bot || p.stand)) continue;
       const key = `bot:${p.id}`;
       if (this.timers.has(key) || !chooseMove(viewFor(g, p.id), rng)) continue;
-      this.later(key, this.rooms.timing.bot(), () => {
+      this.later(key, g.phase === 'lit' ? this.rooms.timing.lit ?? 0 : this.rooms.timing.bot(), () => {
         if (this.game !== g || !(p.bot || p.stand)) return;
         const move = chooseMove(viewFor(g, p.id), rng);
         if (!move) return;

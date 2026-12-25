@@ -33,11 +33,15 @@ export const ROLES = {
 // Omens bend one rule for one night. The first window never has one.
 export const OMENS = ['quiet', 'incense', 'longNight', 'thickGlass', 'fewCandles', 'leaderStays'];
 
+// The lantern comes out after these windows (counted from 0), if the game is still going.
+export const LANTERN_AFTER = [1, 2, 3];
+
 export const DEFAULT_OPTIONS = {
   apprentice: true,
   forger: true,
   shroud: false,
   splinter: false,
+  lantern: false,
   omens: false,
 };
 
@@ -102,10 +106,14 @@ export function createGame({ players, options = DEFAULT_OPTIONS, rng = Math.rand
     picks: [],
     votes: {},
     plays: {},
+    // Whoever would lead last starts with the lantern. Nobody can hold it twice.
+    lantern: null,
+    lights: [],
     strike: null,
     winner: null,
     reason: null,
   };
+  if (options.lantern) game.lantern = ids[(game.leader + ids.length - 1) % ids.length];
   for (let i = 0; i < WINDOWS; i++) {
     game.windows.push({ result: null, party: [], breaks: 0, omen: options.omens ? omens[i] : null, proposals: [] });
   }
@@ -129,6 +137,17 @@ export function breaksNeeded(g, window = g.window) {
 export const candlesAt = (g, window = g.window) => (g.windows[window].omen === 'fewCandles' ? 3 : CANDLES);
 const burnt = (g) => windowNow(g).proposals.filter((p) => !p.approved).length;
 const count = (g, result) => g.windows.filter((l) => l.result === result).length;
+
+// Everyone the lantern can still be turned on: anyone who has never held it.
+export function lanternTargets(g) {
+  const held = new Set([g.lantern, ...g.lights.map((l) => l.by)]);
+  return g.seats.filter((s) => !held.has(s));
+}
+
+function nextWindow(g) {
+  g.window += 1;
+  toPropose(g);
+}
 
 function toPropose(g) {
   g.phase = 'propose';
@@ -202,6 +221,23 @@ export function act(g, id, action) {
       return;
     }
 
+    case 'shine': {
+      if (g.phase !== 'lantern') refuse('The lantern is covered right now.');
+      if (id !== g.lantern) refuse('Only the person with the lantern can use it.');
+      if (!g.seats.includes(action.id)) refuse('That player is not in this game.');
+      if (!lanternTargets(g).includes(action.id)) refuse('Pick someone who has never held the lantern.');
+      g.lights.push({ by: id, on: action.id, window: g.window, side: sideOf(g, action.id) });
+      g.phase = 'lit';
+      return;
+    }
+
+    case 'lower':
+      if (g.phase !== 'lit') return;
+      if (id !== g.lantern) refuse('Only the person with the lantern can do that.');
+      g.lantern = g.lights.at(-1).on; // it passes to the person who was checked
+      nextWindow(g);
+      return;
+
     case 'strike':
       if (g.phase !== 'strike') refuse('It is not time for that.');
       if (g.roles[id] !== 'breaker') refuse('Only the Breaker names the Glazier.');
@@ -233,15 +269,13 @@ export function advance(g) {
   } else if (g.phase === 'nightResult') {
     if (count(g, 'broken') >= WINDOWS_TO_WIN) finish(g, 'thorns', 'threeBroken');
     else if (count(g, 'held') >= WINDOWS_TO_WIN) g.phase = 'strike';
-    else {
-      g.window += 1;
-      toPropose(g);
-    }
+    else if (g.lantern && LANTERN_AFTER.includes(g.window)) g.phase = 'lantern';
+    else nextWindow(g);
   }
 }
 
 // What this role is told at the start.
-export function knglazieredge(g, id) {
+export function knowledge(g, id) {
   const role = g.roles[id];
   const others = g.seats.filter((s) => s !== id);
   const thornsExcept = (...hidden) =>
@@ -290,6 +324,8 @@ export function viewFor(g, id) {
     candles: { total: candlesAt(g), left: candlesAt(g) - burnt(g) },
     picks: g.picks,
     thorns: thornCount(g.seats.length),
+    // Everyone sees who was checked and by whom. Only the person who looked is told the answer.
+    lantern: g.lantern && { holder: g.lantern, lights: g.lights.map(({ by, on, window }) => ({ by, on, window })) },
     waiting: [],
     me: null,
     winner: g.winner,
@@ -300,6 +336,7 @@ export function viewFor(g, id) {
   if (g.phase === 'propose') view.waiting = [leaderId(g)];
   if (g.phase === 'vote') view.waiting = g.seats.filter((s) => !(s in g.votes));
   if (g.phase === 'night') view.waiting = windowNow(g).party.filter((s) => !(s in g.plays));
+  if (g.phase === 'lantern' || g.phase === 'lit') view.waiting = [g.lantern];
   if (g.phase === 'strike') view.waiting = g.seats.filter((s) => g.roles[s] === 'breaker');
   if (thornsShown) view.shownThorns = g.seats.filter((s) => sideOf(g, s) === 'thorns');
   if (over) view.roles = g.roles;
@@ -308,11 +345,13 @@ export function viewFor(g, id) {
       id,
       role: g.roles[id],
       side: sideOf(g, id),
-      knows: knglazieredge(g, id),
+      knows: knowledge(g, id),
       vote: g.votes[id] ?? null,
       played: id in g.plays,
       ready: !!g.ready[id],
+      lit: g.lights.filter((l) => l.by === id).map(({ on, window, side }) => ({ on, window, side })),
     };
+    if (g.phase === 'lantern' && id === g.lantern) view.me.canLight = lanternTargets(g);
   }
   return view;
 }

@@ -249,9 +249,42 @@ def splinter():
     for a, b in (((60, 420), (170, 470)), ((400, 330), (360, 520)), ((120, 90), (190, 40))): w.line([a, ((a[0] + b[0]) / 2 + 12, (a[1] + b[1]) / 2 - 10), b], 2.2, .9, smooth=False)
     return w
 
+# ------------------------------------------------------------- and one thing
+
+def lantern():
+    """A horn lantern on its hook, held up in the dark by a gloved hand."""
+    w = base(91, ['#26205E', '#1E1A4C', '#322A74'], ['#5A2A7A', '#E9A22B'], size=52)
+    cx, cy = 240, 346
+    # the light it throws: warm close in, thinning out towards the edge of the window
+    w.add(ellipse(cx, cy, 190, 206), ['#7C3B1C', '#8E4A1E', '#6A3020'], cells=rays(cx, cy, 24, (150,)), vary=.06, glow=1.05, inside=w.inner)
+    w.add(ellipse(cx, cy, 148, 162), ['#D9791C', '#E58F25', '#C96A18'], cells=rays(cx, cy, 24, off=.5), vary=.06, glow=1.15, inside=w.inner)
+    w.add(ellipse(cx, cy, 108, 122), ['#F4BE46', '#F0AE33'], cells=rays(cx, cy, 24), vary=.05, glow=1.2, inside=w.inner)
+    iron, pale = ['#59616F', '#48505E', '#6B7484'], ['#8C97AA', '#7A869A']
+    # sleeve, hand and ring
+    w.add(curve([(300, 44, 1), (404, 150, 1), (420, 250, 1), (330, 176), (268, 128, 1)]), ['#8E1B34', '#A8233F', '#741329'], split=34, vary=.05, inside=w.inner)
+    w.add(curve([(280, 112, 1), (306, 100), (330, 150), (300, 172, 1)]), ['#F0E3C2', '#DCCB9F'], split=20, glow=1.05, inside=w.inner)
+    ring = ellipse(cx, 176, 40, 44); w.add(np.concatenate([ring, ellipse(cx, 176, 27, 31)[::-1]]), pale, cells=rays(cx, 176, 10), vary=.05)
+    hand(w, 256, 142, -58, 1.12)
+    # cap, with the smoke holes a real one needs
+    w.add(np.array([[cx - 16, 212], [cx + 16, 212], [cx + 24, 232], [cx - 24, 232]]), pale, vary=.03)
+    w.add(curve([(cx - 24, 232, 1), (cx + 24, 232, 1), (cx + 50, 258), (cx + 86, 282, 1), (cx - 86, 282, 1), (cx - 50, 258)]), iron, cells=lambda x, y: (np.floor((x - cx + 86) / 29)).astype(int) + 1, vary=.05)
+    for k in (-44, -15, 15, 44): w.add(ellipse(cx + k, 266, 5.5, 7), '#FFD873', glow=1.4, lead=.5)
+    w.add(np.array([[cx - 92, 282], [cx + 92, 282], [cx + 92, 296], [cx - 92, 296]]), pale, split=30, vary=.04)
+    # horn panes and the candle behind them
+    w.add(np.array([[cx - 78, 296], [cx + 78, 296], [cx + 78, 442], [cx - 78, 442]]), ['#F6C24A', '#F3B536', '#F9CE63'], cells=lambda x, y: (np.floor((x - cx + 78) / 52)).astype(int) * 4 + (y > 372).astype(int) + 1, vary=.05, glow=1.12)
+    w.add(np.array([[cx - 13, 396], [cx + 13, 396], [cx + 14, 442], [cx - 14, 442]]), '#F7EFDA', glow=1.15)
+    w.add(curve([(cx, 314, 1), (cx + 17, 356), (cx + 13, 384), (cx, 394), (cx - 13, 384), (cx - 17, 356)]), '#EE5A14', glow=1.1)
+    w.add(curve([(cx, 340, 1), (cx + 8, 368), (cx, 386), (cx - 8, 368)]), '#FFF0B8', glow=1.4, lead=.4)
+    for x in (cx - 82, cx - 27, cx + 27, cx + 82): w.add(np.array([[x - 4.5, 296], [x + 4.5, 296], [x + 4.5, 442], [x - 4.5, 442]]), iron, split=60, vary=.04)
+    w.add(np.array([[cx - 92, 442], [cx + 92, 442], [cx + 100, 462], [cx - 100, 462]]), pale, split=30, vary=.04)
+    w.add(np.array([[cx - 80, 462], [cx + 80, 462], [cx + 70, 478], [cx - 70, 478]]), iron, split=34, vary=.04)
+    # what the light falls on
+    w.add(curve([(34, 640, 1), (34, 560, 1), (130, 540), (240, 534), (350, 540), (446, 560, 1), (446, 640, 1)]), ['#8A6A3A', '#A17C42', '#6E5230'], cells=lambda x, y: (np.floor(y / 34)).astype(int) * 30 + np.floor((x + (np.floor(y / 34) % 2) * 36) / 72).astype(int), vary=.07, glow=1.0, inside=w.inner)
+    return w
+
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
-    todo = sys.argv[1:] or ['warden', 'glazier', 'apprentice', 'thorn', 'breaker', 'forger', 'shroud', 'splinter']
+    todo = sys.argv[1:] or ['warden', 'glazier', 'apprentice', 'thorn', 'breaker', 'forger', 'shroud', 'splinter', 'lantern']
     for name in todo:
         save(f'{OUT}/{name}.webp', globals()[name]().render(), 86)
         print(name, os.path.getsize(f'{OUT}/{name}.webp') // 1024, 'KB')
