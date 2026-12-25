@@ -12,8 +12,10 @@ export function makeBoard(h) {
   const names = (ids) => listed(ids.map((i) => esc(nameOf(i))));
 
   // One tile a player, always in seating order, so people can find themselves by where they sit.
+  let last = []; // who was told what, kept so the hall can hang the same words over people's heads
   function seats(S, tell) {
     const g = S.game;
+    last = g.seats.map((id) => ({ id, ...(tell(id) ?? {}) }));
     return `<ol class="seats" style="--cols:${g.seats.length < 6 ? g.seats.length : Math.ceil(g.seats.length / 2)}">${g.seats.map((id) => {
       const p = S.players.find((x) => x.id === id), t = tell(id) ?? {};
       const lost = p && !p.online && !p.stand;
@@ -80,7 +82,34 @@ export function makeBoard(h) {
       ${lights ? `<ul class="lights">${lights}</ul>` : ''}</section>`;
   }
 
+  const leads = (g, id) => g.leader === id && !/^(end|strike)$/.test(g.phase);
+  // Over each head in the hall: a name, and what that person is doing.
+  function tag(S, t) {
+    const g = S.game, p = S.players.find((x) => x.id === t.id), lost = p && !p.online && !p.stand;
+    const note = lost ? 'lost connection' : t.note || (p?.stand ? 'a bot is standing in' : '');
+    return `<div class="tag ${t.cls ?? ''} ${lost ? 'lost' : ''}" data-key="${t.id}" data-id="${t.id}">${t.role ? `<img src="/art/${t.role}.webp" alt="">` : ''}<b>${esc(p?.name ?? nameOf(t.id))}</b>${note ? `<small>${note}</small>` : ''}${g && (leads(g, t.id) || (g.lantern?.holder === t.id && g.phase !== 'end')) ? `<span class="signs">${leads(g, t.id) ? `<i class="leads">${/^(reveal|propose|vote|voteResult)$/.test(g.phase) ? 'leads' : 'leads next'}</i>` : ''}${g.lantern?.holder === t.id && g.phase !== 'end' ? '<img src="/art/lantern.webp" alt="has the lantern">' : ''}</span>` : ''}</div>`;
+  }
+
   return {
+    // up(id): has this person's vote been turned over yet? told: may the result be said?
+    hall(S, key, shown, { up, told, votes, tally }) {
+      const g = S.game, w = g.windows[g.window]; let [title, text, , foot] = states[g.phase](S, g, w), list = last;
+      if (g.phase === 'end') list = g.seats.map((id) => ({ id, note: ROLES[g.roles[id]].name, role: g.roles[id], cls: `who ${ROLES[g.roles[id]].side}` }));
+      if (g.phase === 'voteResult') { list = last.map((t) => (up(t.id) ? { ...t, cls: `${t.cls ?? ''} turned` } : { id: t.id, note: 'voted' })); if (!tally) [title, text] = ['The votes are in', '<p>&nbsp;</p>']; }
+      if (g.phase === 'nightResult') [title, text] = told ? [this.verdict(S).match(/<h2.*?<\/h2>/)[0].replace(/<\/?h2/g, (x) => x.replace('h2', 'span')), this.verdict(S).replace(/<h2.*?<\/h2>/, '')] : [`Window ${g.window + 1}`, '<p>The night is over. Did it hold?</p>'];
+      const plaque = shown.map((x, i) => { const now = i === g.window && g.phase !== 'end' && !x.result; return `<div class="plate ${x.result ?? (now ? 'tonight' : 'next')}" data-key="w${i}" data-id="w${i}">${x.result === 'held' ? 'Held' : x.result === 'broken' ? 'Broken' : now ? `Guard of ${x.size}` : x.size}</div>`; }).join('');
+      return { tags: plaque + list.map((t) => tag(S, t)).join(''),
+        stage: `<div class="board" data-key="board"><section class="now ${g.phase === 'nightResult' && told ? 'loud' : ''}" data-act data-key="${key}"><h2>${title}</h2>${text}${/^(propose|vote|night)$/.test(g.phase) ? omenNote(w) : ''}${foot ?? ''}</section>${votes ? ledger({ ...S, game: { ...g, windows: shown.map((x, i) => ({ ...x, proposals: g.phase === 'voteResult' && i === g.window && !tally ? g.windows[i].proposals.slice(0, -1) : g.windows[i].proposals })) } }) : ''}</div>` };
+    },
+    hallLobby(S, { qr, url, roles }) {
+      const n = S.players.length, spare = Math.max(0, S.limits.min - n);
+      return { tags: S.players.map((p) => tag(S, { id: p.id, note: [p.id === S.host ? 'host' : '', p.bot ? 'bot' : ''].filter(Boolean).join(', ') })).join(''),
+        stage: `<div class="board" data-key="board"><section class="porch" data-act data-key="lobby"><div class="qr">${qr}</div>
+          <div class="how"><h2>Join on your phone</h2><p>Scan this, or open <b>${esc(url)}</b> and enter</p><p class="big">${S.code}</p>
+          <p class="count">${n ? `${plural(n, 'player')} at the table${S.thorns ? `, ${plural(S.thorns, 'Thorn')} among them` : ''}.` : 'Nobody’s here yet.'}${spare ? ` ${spare} more ${spare === 1 ? 'is' : 'are'} needed.` : ''}</p>
+          <p class="count">Extras: ${roles}.</p>
+          ${S.control ? `<div class="pair">${n < S.limits.max ? btn('Add a bot', 'addBot', { cls: 'line' }) : ''}${btn('Change roles', 'manage', { cls: 'line' })}</div>` : ''}</div></section></div>` };
+    },
     // The five windows, with what became of each.
     windows(S, shown) {
       const g = S.game;
@@ -93,7 +122,7 @@ export function makeBoard(h) {
     },
     header(S, shown, candles) {
       const g = S.game, tally = (k) => shown.filter((w) => w.result === k).length, held = 3 - tally('held'), broken = 3 - tally('broken');
-      const race = g.phase === 'end' ? `${tally('held')} held, ${tally('broken')} broken` : held <= 0 ? 'The Vigil has its three windows. One blow is left.' : `The Vigil needs ${need(held)} more to hold. The Thorns need ${need(broken)} more broken.`;
+      const race = g.phase === 'end' ? `${tally('held')} held, ${tally('broken')} broken` : held <= 0 ? 'The Vigil has its three windows. One blow is left.' : broken <= 0 ? 'The Thorns have broken three windows.' : `The Vigil needs ${need(held)} more to hold. The Thorns need ${need(broken)} more broken.`;
       return `<div class="when"><b>${g.phase === 'end' ? 'Game over' : g.phase === 'strike' ? 'The last blow' : `Night ${g.window + 1} of 5`}</b><span>${race}</span></div>${candles}`;
     },
     stage(S, key, shown) {

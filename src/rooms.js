@@ -90,6 +90,8 @@ export class Room {
     this.soundAll = false; // only the host's phone plays, unless they say otherwise
     this.game = null;
     this.names = {}; // who was in the last game, even if they have since left
+    this.faces = {}; // and which of the ten people at the 3D table each of them was
+    this.beat = { key: '', at: 0 }; // the moment the game is in, and when it began
     this.timers = new Map();
     this.nextId = 1;
   }
@@ -99,6 +101,7 @@ export class Room {
       id: `p${this.nextId++}`,
       token: bot ? null : randomBytes(18).toString('base64url'),
       name, bot, stand: false, sockets: new Set(),
+      face: [...Array(MAX_PLAYERS).keys()].find((f) => !this.players.some((p) => p.face === f)) ?? 0,
     };
     this.players.push(player);
     if (!bot && !this.hostId && !this.screens.some((s) => s.trusted && s.sockets.size)) this.hostId = player.id;
@@ -290,6 +293,7 @@ export class Room {
         this.players.forEach((p) => (p.stand = false));
         this.game = createGame({ players: this.players, options: this.options, rng });
         this.names = Object.fromEntries(this.players.map((p) => [p.id, p.name]));
+        this.faces = Object.fromEntries(this.players.map((p) => [p.id, p.face]));
         break;
       }
       case 'lobby':
@@ -316,6 +320,8 @@ export class Room {
 
   // Send everyone their own view, then line up whatever happens next.
   sync() {
+    const g = this.game, key = g ? `${g.phase}:${g.window}:${g.windows[g.window].proposals.length}` : 'lobby';
+    if (key !== this.beat.key) this.beat = { key, at: Date.now() };
     for (const p of [...this.players, ...this.screens]) {
       if (!p.sockets.size) continue;
       const message = { t: 'state', s: this.stateFor(p) };
@@ -342,9 +348,12 @@ export class Room {
       limits: { min: MIN_PLAYERS, max: MAX_PLAYERS },
       thorns: this.players.length >= MIN_PLAYERS ? thornCount(this.players.length) : null,
       players: this.players.map((p) => ({
-        id: p.id, name: p.name, bot: p.bot, stand: p.stand, online: p.bot || p.sockets.size > 0,
+        id: p.id, name: p.name, face: p.face, bot: p.bot, stand: p.stand, online: p.bot || p.sockets.size > 0,
       })),
       names: this.game ? this.names : {},
+      faces: this.game ? this.faces : {},
+      // How long this moment has lasted, in milliseconds, so every phone and screen can play the same scene in step.
+      age: Date.now() - this.beat.at,
       game: this.game ? viewFor(this.game, player.id) : null,
     };
   }

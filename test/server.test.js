@@ -281,3 +281,18 @@ test('a big screen that drops out can come back, and a phone takes over if it do
   await new Promise((r) => setTimeout(r, 250));
   assert.equal(app.rooms.rooms.size, 0, 'an empty room still closes');
 });
+
+test('everyone is told how long this moment has lasted, and which figure at the table is whose', async (t) => {
+  const { phones: [host, guest] } = await table(t, 2);
+  await guest.until((p) => p.s.players.length === 2);
+  assert.deepEqual(guest.s.players.map((p) => p.face), [0, 1]);
+  const early = guest.s.age; await new Promise((r) => setTimeout(r, 120));
+  host.act({ type: 'addBot' }); await guest.until((p) => p.s.players.length === 3);
+  assert.ok(guest.s.age >= early + 100, 'the lobby’s clock keeps running when someone joins'); assert.ok(Math.abs(guest.s.age - host.s.age) < 40);
+  const ben = guest.s.you; host.act({ type: 'remove', id: ben }); await host.until((p) => p.s.players.length === 2);
+  host.act({ type: 'addBot' }); await host.until((p) => p.s.players.length === 3);
+  assert.deepEqual(host.s.players.map((p) => p.face).sort(), [0, 1, 2], 'a free figure is used again, and nobody else changes');
+  for (let i = 0; i < 3; i++) host.act({ type: 'addBot' }); await host.until((p) => p.s.players.length === 6);
+  host.act({ type: 'start' }); await host.until((p) => p.s.game?.phase === 'reveal');
+  assert.ok(host.s.age < 1000, 'a new moment starts a new clock'); assert.equal(Object.keys(host.s.faces).length, 6);
+});

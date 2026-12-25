@@ -40,15 +40,41 @@ button, input { font: inherit; color: inherit; }
 button { cursor: pointer; touch-action: manipulation; }
 :focus-visible { outline: 3px solid var(--linen); outline-offset: 4px; }
 
+/* The front page stands before a brick wall lit by two torches, one out of sight on each side.
+   It is the same wall twice, lit from the left and from the right; the two are added up, and each flame flickers by itself. */
+#wall { position: fixed; inset: 0; overflow: hidden; pointer-events: none; background: #120D13; opacity: 0; visibility: hidden; transition: opacity .9s, visibility 0s .9s; }
+.lit .home #wall { opacity: 1; visibility: visible; transition: opacity .9s; }
+#wall i { position: absolute; inset: -2%; background: url(/art/bricks-l.webp) 50% 0 / 27rem; -webkit-mask-image: var(--fall); mask-image: var(--fall); --fall: radial-gradient(130vmax 105vmax at -6% 12%, #000 14%, rgb(0 0 0 / .74) 40%, rgb(0 0 0 / .4) 70%, rgb(0 0 0 / .2)); animation: torch 5.3s linear infinite; }
+#wall i + i { background-image: url(/art/bricks-r.webp); mix-blend-mode: screen; --fall: radial-gradient(115vmax 95vmax at 106% 4%, #000 10%, rgb(0 0 0 / .62) 38%, rgb(0 0 0 / .2) 72%, transparent); animation-duration: 6.7s; animation-delay: -3.1s; }
+#wall::after { content: ''; position: absolute; inset: 0; background: radial-gradient(30rem 46% at 50% 70%, rgb(20 13 20 / .5), rgb(20 13 20 / .1)); }
+.home .lede { background: radial-gradient(closest-side, rgb(18 13 19 / .62), rgb(18 13 19 / .4) 60%, transparent); }
+.home .lede, .home label { text-shadow: 0 1px 2px #120D13, 0 0 .5em #120D13, 0 0 1em rgb(18 13 19 / .8); }
+/* In a room, the wall gives way to the hall itself: everyone round the table, out of focus, doing what they are doing on the big screen.
+   A still picture of it is there from the start; the living one fades in over it when it is ready. */
+#veil { position: fixed; inset: 0 0 auto; height: 100lvh; overflow: hidden; pointer-events: none; background: #120D13 url(/art/veil.webp) 50% 50% / cover; opacity: 0; visibility: hidden; transition: opacity 1.1s ease-in-out, visibility 0s 1.1s; }
+.hazy #veil { opacity: 1; visibility: visible; transition: opacity 1.1s ease-in-out; }
+.hazy #wall { transition-delay: .9s; }
+#veil canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 1.4s ease-in-out; }
+#veil.live canvas { opacity: 1; }
+#veil::after { content: ''; position: absolute; inset: 0; background: linear-gradient(rgb(22 16 26 / .64), rgb(22 16 26 / .48) 24%, rgb(22 16 26 / .54) 60%, rgb(22 16 26 / .74)); }
+.hazy #light i { opacity: 0; }
+.hazy { --dim: #DBD0CA; } /* quiet words need a little more light over a moving picture */
+:where(.hazy #stage) :where(p, h2, h3) { text-shadow: 0 1px 3px rgb(18 12 20 / .75), 0 0 1em rgb(18 12 20 / .5); }
+@media (min-width: 48rem) { #wall i { background-size: 34rem; } #wall::after { background: rgb(20 13 20 / .22); } }
+/* a flame: mostly steady, now and then a dip and a leap */
+@keyframes torch { 0%, 100% { opacity: .86; } 4% { opacity: .94; } 7% { opacity: .82; } 11% { opacity: .97; } 19% { opacity: .89; } 27% { opacity: .96; } 30% { opacity: .78; } 32% { opacity: .9; } 35% { opacity: .84; } 41% { opacity: .99; } 53% { opacity: .9; } 58% { opacity: .95; } 61% { opacity: .8; } 64% { opacity: .93; } 72% { opacity: .87; } 78% { opacity: 1; } 81% { opacity: .85; } 88% { opacity: .94; } 93% { opacity: .83; } }
+
 /* coloured light falling on the wall from the windows that hold */
 #light { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
-#light i { position: absolute; top: -14vh; width: 70vw; max-width: 34rem; height: 100vh; transform: translateX(-50%) skewX(-7deg); opacity: 0; transition: opacity 1.6s; background: radial-gradient(50% 50% at 50% 50%, var(--c), transparent); }
-#light i:nth-child(1) { left: 12%; --c: rgb(74 116 255 / .42); }
-#light i:nth-child(2) { left: 31%; --c: rgb(255 214 130 / .3); }
-#light i:nth-child(3) { left: 50%; --c: rgb(255 58 92 / .36); }
-#light i:nth-child(4) { left: 69%; --c: rgb(172 96 255 / .4); }
-#light i:nth-child(5) { left: 88%; --c: rgb(40 220 180 / .32); }
-.home #light i { opacity: .8; top: 2rem; }
+#light i, #wall b { position: absolute; top: -14vh; width: 70vw; max-width: 34rem; height: 100vh; transform: translateX(-50%) skewX(-7deg); opacity: 0; transition: opacity 1.6s; background: radial-gradient(50% 50% at 50% 50%, var(--c), transparent); }
+#light i:nth-child(1), #wall b:nth-child(1) { left: 12%; --c: rgb(74 116 255 / .42); }
+#light i:nth-child(2), #wall b:nth-child(2) { left: 31%; --c: rgb(255 214 130 / .3); }
+#light i:nth-child(3), #wall b:nth-child(3) { left: 50%; --c: rgb(255 58 92 / .36); }
+#light i:nth-child(4), #wall b:nth-child(4) { left: 69%; --c: rgb(172 96 255 / .4); }
+#light i:nth-child(5), #wall b:nth-child(5) { left: 88%; --c: rgb(40 220 180 / .32); }
+#wall div { position: absolute; inset: 0; mix-blend-mode: color-dodge; } /* on brick, colour falls on the faces and not into the joints */
+#wall b { opacity: .62; top: 2rem; }
+.home #light i { opacity: 0; }
 body.red #light i { --c: rgb(255 32 60 / .3); opacity: .7; }
 
 /* The page never scrolls as a whole: the head and the dock stay put, and only the middle moves. */
@@ -154,7 +180,7 @@ li[data-state=held] .plaque, li[data-state=broken] .plaque { visibility: hidden;
 button.person { min-height: 3.5rem; box-shadow: 0 0 0 1px var(--mortar), inset 0 1px 0 rgb(255 255 255 / .1); }
 button.person:hover { background: #3A3145; }
 button.person[aria-pressed=true], .person.yes { color: #24130A; background: radial-gradient(120% 150% at 28% 0, rgb(255 246 205 / .85), transparent 46%), radial-gradient(90% 120% at 84% 100%, rgb(214 98 14 / .5), transparent 60%), var(--amber); box-shadow: var(--came); }
-button.person[aria-pressed=true] small { color: #3E220D; }
+button.person[aria-pressed=true] small, .person.yes small { color: #3E220D; }
 button.person[aria-disabled=true] { opacity: .5; cursor: default; }
 .person.no { background: radial-gradient(120% 150% at 28% 0, rgb(172 200 255 / .3), transparent 46%), #1D3C94; box-shadow: var(--came); }
 .person .x { background: none; border: 0; padding: .5rem; margin: -.5rem -.5rem -.5rem 0; min-width: 2.75rem; min-height: 2.75rem; font-size: 1.125rem; line-height: 1; }
@@ -424,6 +450,8 @@ html.big .panel { width: min(40rem, 92vw); }
 html.big #sheet .person { font-size: 1.3125rem; }
 
 /* the film of the night, over everything but the head and the dock */
+/* the window's film melts into the hall behind it */
+.hazy #stage .fx { box-shadow: none; background: none; -webkit-mask-image: linear-gradient(transparent, #000 9%, #000 91%, transparent); mask-image: linear-gradient(transparent, #000 9%, #000 91%, transparent); }
 #reel .fx { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; box-shadow: none; }
 #reel .words { position: absolute; inset: auto 0 0; padding: 7rem 2rem 2rem; text-align: center; background: linear-gradient(transparent, rgb(5 4 7 / .88) 60%); }
 #reel .words:empty { display: none; }
@@ -468,4 +496,56 @@ html.big #sheet .person { font-size: 1.3125rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; transition-delay: 0s !important; }
+}
+
+/* -------------------------------------------------------------- the 3D hall */
+#hall { position: fixed; inset: 0; overflow: hidden; background: #050407; }
+#hall canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; transition: opacity .9s ease-out; }
+#hall.dark canvas { opacity: 0; }
+#hall.dark::after { content: 'Lighting the candles'; position: absolute; inset: 0; display: grid; place-items: center; font: 600 2.25rem var(--title); color: var(--dim); }
+#tags { position: absolute; inset: 0; pointer-events: none; }
+/* shade behind the words at the top and the keys at the bottom */
+#hall::before { content: ''; position: absolute; z-index: 1; inset: 0; pointer-events: none; background: linear-gradient(rgb(5 4 7 / .82), rgb(5 4 7 / .45) 13%, transparent 27%), linear-gradient(transparent 84%, rgb(5 4 7 / .72)); }
+#tags { z-index: 2; }
+html.hall body { background: #050407; }
+html.hall #app { position: relative; z-index: 1; pointer-events: none; }
+html.hall :is(#bar .chip, #dock .key, #dock .btn, .porch, .ledger, .now .btn, .now button) { pointer-events: auto; }
+html.hall #light { display: none; }
+html.hall #bar { padding: .875rem 2rem 0; }
+html.hall #bar .when { justify-content: flex-start; } html.hall #bar .when b { font-size: 2rem; } html.hall #bar .when span { font-size: 1.1875rem; color: var(--linen); text-shadow: 0 1px 4px #000; }
+html.hall #view { display: block; position: relative; overflow: visible; padding: 0; }
+html.hall #dock { background: none; box-shadow: none; padding: 0 2rem calc(1rem + env(safe-area-inset-bottom)); }
+html.hall .keys { grid-auto-columns: 5.75rem; gap: .5rem; } html.hall .key { font-size: 1rem; min-height: 4rem; opacity: .9; } html.hall .key svg { width: 1.75rem; height: 1.75rem; }
+
+html.hall .now { position: absolute; top: -.25rem; left: 0; right: 0; margin: 0 auto; width: min(44rem, 62vw); text-align: center; justify-items: center; padding: 0; gap: .25rem; text-shadow: 0 .125rem .5rem #000, 0 0 2rem #000; }
+html.hall .now h2 { font-size: 3.25rem; } html.hall .now p { font-size: 1.3125rem; line-height: 1.3; }
+html.hall .now.loud h2 { font-size: 5rem; } html.hall .now .good { text-shadow: 0 0 2.5rem rgb(245 171 46 / .55), 0 .125rem .5rem #000; } html.hall .now .bad { text-shadow: 0 0 2.5rem rgb(220 30 60 / .75), 0 .125rem .5rem #000; }
+
+.tag { position: absolute; top: 0; left: 0; max-width: var(--gap, 11rem); padding: .1875rem .625rem .25rem; display: grid; justify-items: center; text-align: center; line-height: 1.12; border-radius: 3px; background: rgb(16 11 20 / .74); box-shadow: 0 0 0 1px rgb(255 255 255 / .10), 0 .125rem .5rem rgb(0 0 0 / .5); transform: translate3d(-999px, 0, 0); will-change: transform; transition: background-color .25s, opacity .25s; }
+.tag b { font-size: 1.1875rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tag small { font-size: .9375rem; color: var(--dim); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.tag.picked { box-shadow: 0 0 0 2px var(--lead), 0 0 0 4px var(--amber), 0 0 1.25rem rgb(245 171 46 / .5); } .tag.aside { opacity: .72; } .tag.lost { box-shadow: 0 0 0 2px var(--rose); }
+.tag.busy small::before { content: ''; display: inline-block; width: .4375rem; height: .4375rem; margin-right: .3125rem; border-radius: 50%; background: var(--amber); animation: wink 1.4s ease-in-out infinite alternate; }
+.tag.yes { background: var(--amber); color: #24130A; } .tag.no { background: #2A5BD7; } .tag.thorn { background: #B01A37; } .tag:is(.yes, .no, .thorn) small { color: inherit; font-weight: 700; font-size: 1.0625rem; }
+.tag .signs { position: absolute; bottom: calc(100% + .25rem); left: 50%; transform: translateX(-50%); display: flex; gap: .25rem; align-items: center; } .tag .leads { font: 600 1rem/1 var(--title); padding: .1875rem .4375rem .25rem; border-radius: 2px; color: var(--lead); background: var(--linen); white-space: nowrap; }
+.tag .signs img { width: 1.375rem; height: 1.8rem; object-fit: cover; border-radius: .75rem .75rem 2px 2px; box-shadow: 0 0 0 2px var(--lead), 0 0 1rem rgb(255 170 70 / .8); }
+.tag.who { padding-top: .375rem; } .tag.who > img { width: 3.5rem; height: 3.5rem; object-fit: cover; object-position: 50% 18%; border-radius: 50%; margin-bottom: .1875rem; box-shadow: 0 0 0 2px var(--lead), 0 0 0 4px var(--amber); } .tag.who.thorns > img { box-shadow: 0 0 0 2px var(--lead), 0 0 0 4px var(--ruby); } .tag.who.vigil small { color: var(--amber); } .tag.who.thorns small { color: var(--rose); }
+.plate { position: absolute; top: 0; left: 0; padding: .125rem .5625rem .1875rem; border-radius: 2px; font: 600 1.125rem/1.1 var(--title); white-space: nowrap; color: var(--linen); background: rgb(16 11 20 / .74); transform: translate3d(-999px, 0, 0); will-change: transform; }
+.plate.next { color: var(--dim); } .plate.tonight { color: var(--amber); font-size: 1.3125rem; } .plate.held { background: var(--amber); color: var(--lead); } .plate.broken { background: #B01A37; }
+
+html.hall .porch { position: absolute; left: 2rem; top: .75rem; width: 21rem; padding: 1.25rem 1.375rem 1.375rem; display: grid; gap: .875rem; background: rgb(20 15 25 / .86); border-radius: 4px; box-shadow: 0 0 0 1px rgb(255 255 255 / .10), 0 .5rem 2rem rgb(0 0 0 / .6); }
+.porch .qr { padding: .75rem; background: var(--linen); border-radius: 3px; } .porch .qr svg { display: block; width: 100%; }
+.porch h2 { font-size: 2.125rem; } .porch p { font-size: 1.1875rem; line-height: 1.3; } .porch p b { overflow-wrap: anywhere; } .porch .how { display: grid; gap: .375rem; }
+.porch .big { font: 700 4rem/1 Alegreya, sans-serif; letter-spacing: .12em; color: var(--amber); } .porch .count { color: var(--dim); } .porch .pair { display: grid; grid-template-columns: 1fr 1fr; gap: .625rem; margin-top: .375rem; } html.big .porch .btn { font-size: 1.375rem; min-height: 3.25rem; padding-inline: .5rem; }
+
+html.hall .ledger { position: absolute; right: 2rem; top: .25rem; max-width: 46vw; max-height: 100%; overflow: auto; padding: 1rem 1.25rem 1.125rem; background: rgb(20 15 25 / .88); border-radius: 4px; box-shadow: 0 0 0 1px rgb(255 255 255 / .10), 0 .5rem 2rem rgb(0 0 0 / .6); scrollbar-width: none; }
+html.hall .ledger.empty { width: 22rem; }
+html.votes .now { right: 32vw; width: min(38rem, 50vw); }
+@media (orientation: portrait) {
+  /* upright, the hall takes the top and the votes sit underneath it */
+  html.hall #hall { bottom: 40%; } #hall::before { background: linear-gradient(rgb(5 4 7 / .82), rgb(5 4 7 / .4) 16%, transparent 30%), linear-gradient(transparent 90%, #050407); }
+  html.hall .now { width: 92vw; top: .5rem; } html.hall .now h2 { font-size: 2.75rem; } html.hall .now.loud h2 { font-size: 4rem; }
+  html.hall .ledger { right: auto; left: 1.5rem; top: calc(60vh - 4rem); max-width: calc(100vw - 3rem); max-height: calc(40vh - 7rem); background: none; box-shadow: none; padding: 0; }
+  html.hall .porch { left: 1.5rem; right: 1.5rem; top: calc(60vh - 4rem); width: auto; grid-template-columns: 15rem 1fr; align-items: center; background: none; box-shadow: none; padding: 0; }
+  html.hall #dock { padding-inline: 1.5rem; } html.hall .keys { grid-auto-columns: 5rem; gap: .375rem; }
+  .tag b { font-size: 1.125rem; }
 }

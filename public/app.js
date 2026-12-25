@@ -11,12 +11,17 @@ import { ROLES, SIDES, SETUP, OMENS, ENDINGS, RULES } from '/copy.js';
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const bar = $('#bar'), view = $('#view'), scene = $('#scene'), stage = $('#stage'), dock = $('#dock'), ghosts = $('#ghosts'), reel = $('#reel'), toastBox = $('#toast'), ending = $('#ending');
+const hallBox = $('#hall'), tags = $('#tags');
 const popup = new Popup($('#sheet'), { onClose() { ui.sheet = null; ui.open = false; renderDock(); } });
 
 let S = null; // the latest state from the server
 let lan = null; // this computer's Wi-Fi address, when opened as localhost
 const sound = new Sound();
-const linkCode = /^\/([A-Za-z]{4})$/.exec(location.pathname)?.[1].toUpperCase() ?? '';
+// The big screen can be a seat in the hall, drawn in 3D, or a plain page of windows and votes.
+const LOOK = 'thornglass-look';
+const look = { hall: null, state: 'none', plain: false, at: new Map(), ups: {}, half: new Map(), width: 0 };
+try { look.plain = localStorage.getItem(LOOK) === 'plain'; } catch { /* it just won't be remembered */ }
+let linkCode = /^\/([A-Za-z]{4})$/.exec(location.pathname)?.[1].toUpperCase() ?? '';
 const ui = { linked: true, picks: [], strike: null, light: null, open: false, seen: false, sheet: null, key: '', name: '', code: linkCode, shown: '', film: null, veil: null };
 
 // ------------------------------------------------------------------- helpers
@@ -170,6 +175,7 @@ function home() {
 }
 const roomy = matchMedia('(min-width: 48rem) and (min-height: 32rem)'); // an iPad or a laptop, not a phone
 roomy.addEventListener?.('change', () => render());
+matchMedia('(orientation: portrait)').addEventListener?.('change', () => render());
 
 const inviteUrl = () => `${lan ?? location.origin}/${S.code}`;
 let qrFor = '', qrSvg = '';
@@ -423,6 +429,8 @@ function renderDock() {
   else if (S.screen) {
     const full = document.fullscreenElement ?? document.webkitFullscreenElement;
     keys = [S.control ? key('manage', 'people', 'Players') : key('leave', 'leave', 'Turn off'), ...same,
+      g && inHall() && innerWidth >= innerHeight ? key('votes', 'votes', 'Votes', { on: !!ui.votes }) : '',
+      calm() || look.state === 'failed' ? '' : look.plain ? key('look', 'hall', '3D hall', { on: false }) : key('look', 'plain', 'Plain view', { on: false }),
       document.fullscreenEnabled || document.webkitFullscreenEnabled ? key('full', full ? 'small' : 'full', full ? 'Shrink' : 'Fill screen', { on: false }) : ''];
     if (S.control) {
       if (!g || g.phase === 'end') main = `${S.problem ? `<p class="wait">${S.problem}</p>` : ''}${g ? btn('Waiting room', 'lobby', { cls: 'line' }) : ''}${btn(g ? 'Play again' : 'Deal the cards', 'start', { off: !!S.problem })}`;
@@ -439,8 +447,98 @@ function spot(el) {
   return { top: a.top - v.top, left: a.left - v.left, width: a.width, height: a.height };
 }
 
+// ---------------------------------------------------------------- behind every phone
+// The hall again, small and out of focus. The server says how long each moment has lasted,
+// so every phone and the big screen show the same people doing the same things together.
+const veilBox = $('#veil'), haze = { hall: null, state: 'none' };
+const settled = () => calm() || !!navigator.connection?.saveData; // a still picture will do
+let began = 0; // kept for a moment after leaving, while the hall is still fading out
+const lasted = () => (performance.now() - (began = S?.began ?? began)) / 1000;
+function readyVeil() {
+  if (haze.state !== 'none' || settled()) return;
+  haze.state = 'loading';
+  import('/hall/hall.js').then(async ({ Hall }) => {
+    const hall = (haze.hall = new Hall(veilBox, { lite: true }));
+    hall.onFail = (e) => { console.info('A still picture will do behind the page:', e.message); veilBox.classList.remove('live'); haze.hall = null; haze.state = 'failed'; };
+    await hall.load();
+    if (haze.hall !== hall) return;
+    haze.state = 'ready';
+    if (S && !S.screen) renderVeil(ui.key);
+  }).catch((e) => { console.info('A still picture will do behind the page:', e.message); haze.hall?.stop(); haze.hall = null; haze.state = 'failed'; });
+}
+function renderVeil(key) {
+  readyVeil();
+  const hall = haze.hall;
+  if (haze.state !== 'ready' || settled()) return;
+  // It must not give away what became of the window before the glass on the page does.
+  if (S.game?.phase === 'nightResult' && ui.reveal !== key) return;
+  const wide = innerWidth > innerHeight;
+  hall.shift = wide ? [0, 0.1] : [0, 0.02];
+  hall.paused = false;
+  hall.show(S, { elapsed: lasted(), now: lasted });
+  if (!hall.going) { hall.onFirst = () => veilBox.classList.add('live'); hall.start(); }
+}
+// Out of the room: keep it to hand for the next one, unless this device has become a big screen.
+function closeVeil(big) {
+  const hall = haze.hall;
+  if (!hall) return;
+  if (big) { hall.stop(); haze.hall = null; haze.state = 'none'; veilBox.classList.remove('live'); return; }
+  if (!hall.key) return;
+  setTimeout(() => { if (!S && haze.hall === hall) { hall.paused = true; hall.reset(); } }, 1200);
+}
+
+// ---------------------------------------------------------------- the hall
+const inHall = () => !!S?.screen && !look.plain && look.state !== 'failed' && !calm();
+function openHall() {
+  if (look.state !== 'none') return;
+  look.state = 'loading';
+  hallBox.classList.add('dark');
+  import('/hall/hall.js').then(async ({ Hall }) => {
+    const hall = (look.hall = new Hall(hallBox, { sound }));
+    hall.onFail = (e) => { console.info('Using the plain view instead:', e.message); look.state = 'failed'; look.hall = null; render(); toast('This device can’t draw the 3D hall, so here’s the plain view.'); };
+    hall.onPlace = hang;
+    hall.onStep = () => render();
+    hall.onTell = (key) => told(key);
+    await hall.load();
+    if (look.hall !== hall) return;
+    look.state = 'on';
+    render();
+    hall.start();
+    hall.onFirst = () => hallBox.classList.remove('dark');
+  }).catch((e) => { if (look.state === 'failed') return; console.info('Using the plain view instead:', e.message); look.hall?.stop(); look.hall = null; look.state = 'failed'; render(); toast('This device can’t draw the 3D hall, so here’s the plain view.'); });
+}
+function closeHall() { look.hall?.stop(); look.hall = null; if (look.state !== 'failed') look.state = 'none'; hallBox.hidden = true; put(tags, ''); }
+// Keep every name over the right head, sixty times a second.
+function hang(list) {
+  look.last = list;
+  let gap = 1e4; const heads = list.filter((p) => p.on && p.id[0] !== 'w').sort((a, b) => a.x - b.x);
+  for (let i = 1; i < heads.length; i++) gap = Math.min(gap, heads[i].x - heads[i - 1].x);
+  look.tight = gap < (look.tight ? 112 : 94); const tight = look.tight, wide = Math.round(Math.min(230, tight ? gap * 1.9 : gap) / 6) * 6 - 6; if (look.gap !== wide) { look.gap = wide; tags.style.setProperty('--gap', `${wide}px`); }
+  for (const p of heads) { const to = tight && p.order % 2 ? 40 : 0; p.up = look.ups[p.id] = to + ((look.ups[p.id] ?? to) - to) * 0.86; }
+  // a window's label slides down its glass rather than hide behind the words at the top
+  for (const p of list) if (p.id[0] === 'w') p.y = Math.max(p.y, look.floor ?? 0, look.words && p.x > look.words.left - 30 && p.x < look.words.right + 30 ? look.words.bottom + 34 : 0);
+  for (const p of list) { const el = look.at.get(p.id); if (!el) continue; const half = look.half.get(p.id) ?? 0, on = p.on && p.x > -70 && p.x < look.width + 70; if (on) p.x = Math.min(Math.max(p.x, half + 6), look.width - half - 6); el.style.transform = on ? `translate3d(${p.x.toFixed(1)}px,${(p.y - (p.up ?? 0)).toFixed(1)}px,0) translate(-50%,-100%)` : 'translate3d(-999px,0,0)'; }
+}
+// The words wait for the glass, or for the hands to go up.
+function told(key) { if (ui.key === key && ui.reveal !== key) { ui.reveal = key; render(); } }
+
+function renderHall(key, shown) {
+  const g = S.game, hall = look.hall, up = (id) => look.state !== 'on' || (hall.key === key && !!hall.shown?.has(id)), tally = g?.phase !== 'voteResult' || look.state !== 'on' || (hall.key === key && hall.counted);
+  const tall = innerHeight > innerWidth, picked = SETUP.filter(([k]) => S.options[k]).map(([, title]) => title.replace(/^The /, ''));
+  const out = g ? board.hall(S, key, shown, { up, tally, told: ui.reveal === key, votes: ui.votes || tall }) : board.hallLobby(S, { qr: qr(inviteUrl()), url: place(), roles: picked.length ? listed(picked) : 'none' });
+  put(tags, out.tags); look.at = new Map([...tags.children].map((el) => [el.dataset.id, el])); look.half = new Map([...look.at].map(([id, el]) => [id, el.offsetWidth / 2])); look.width = hallBox.clientWidth;
+  put(stage, out.stage);
+  // the space the headline takes up, measured once each time it changes
+  const said = stage.querySelector('.now');
+  if (said) { const r = document.createRange(); r.selectNodeContents(said); const lines = [...r.getClientRects()].filter((q) => q.width > 8 && q.width < said.offsetWidth); look.words = lines.length ? { left: Math.min(...lines.map((q) => q.left)), right: Math.max(...lines.map((q) => q.right)), bottom: Math.max(...lines.map((q) => q.bottom)) } : null; } else look.words = null;
+  look.floor = bar.getBoundingClientRect().bottom + 30;
+  if (look.last) hang(look.last);
+  document.documentElement.classList.toggle('votes', !!g && !!ui.votes && !tall);
+  if (hall) hall.shift = tall ? [0, 0.12] : !g ? [-0.34, 0.02] : ui.votes ? [0.34, 0.12] : [0, 0.12];
+}
+
 function render() {
-  const g = S?.game, big = !!S?.screen;
+  const g = S?.game, big = !!S?.screen, hall = inHall();
   const key = !S ? 'home' : !g ? 'lobby' : `${g.phase}:${g.window}:${g.windows[g.window].proposals.length}`;
   const ended = key.startsWith('end') && ui.key !== key && /night|vote|strike/.test(ui.key);
   if (S) { warm(); sound.hear(S.soundAll || S.speaker === S.you); }
@@ -454,7 +552,7 @@ function render() {
   if (changed) {
     if (!key.startsWith('end')) closeEnding();
     // Get the 3D ready while people gather, and each window while they vote on it.
-    if (!calm() && (key === 'lobby' || g?.phase === 'reveal' || g?.phase === 'vote')) setTimeout(() => prepare(g ? g.window + 1 : 0).catch(() => {}), 400);
+    if (!calm() && (key === 'lobby' || g?.phase === 'reveal' || (g?.phase === 'vote' && !hall))) setTimeout(() => prepare(g && !hall ? g.window + 1 : 0).catch(() => {}), 400);
     const wasLobby = before === 'lobby' || before === 'home' || before.startsWith('end');
     ui.key = key;
     ui.picks = g?.phase === 'propose' && g.leader === S.you ? [...g.picks] : [];
@@ -463,6 +561,7 @@ function render() {
     ui.open = false;
     ui.salt = Math.floor(Math.random() * 1000);
     toastBox.classList.remove('on');
+    if (wasLobby) ui.playing = ui.reveal = null; // a new game may break the same window on the same night
     if ((g?.phase === 'reveal' && wasLobby) || g?.phase === 'lit') ui.seen = false;
     // Other people's moves don't close what you're reading, unless it no longer applies or the game needs you.
     const playing = !!g && g.phase !== 'end';
@@ -474,6 +573,11 @@ function render() {
   }
   document.body.classList.toggle('home', !S);
   document.documentElement.classList.toggle('big', big);
+  document.documentElement.classList.toggle('hall', hall);
+  document.documentElement.classList.toggle('hazy', !!S && !big);
+  if (S && !big) renderVeil(key); else closeVeil(big);
+  hallBox.hidden = !hall;
+  if (hall) openHall(); else if (look.state !== 'none') closeHall();
 
   // Keep the row of windows from giving the result away before the glass does.
   const secret = g?.phase === 'nightResult' && ui.reveal !== key;
@@ -483,17 +587,17 @@ function render() {
   if (!g) put(bar, big ? `<div class="when"><b>Thornglass</b></div>` : '');
   else {
     const chip = `<button class="chip" data-do="${big && S.control ? 'manage' : 'room'}" aria-label="Room ${S.code}: invite people or leave">${S.code}</button>`, c = g.phase === 'end' ? '' : candles(g.candles);
-    put(bar, chip + (big ? board.header(S, shown, c) : `<div class="when">${g.phase === 'reveal' ? `<b>${plural(g.seats.length, 'player')}</b><span>${plural(g.thorns, 'Thorn')} among you</span>`
+    put(bar, chip + (big ? board.header(S, shown, hall ? '' : c) : `<div class="when">${g.phase === 'reveal' ? `<b>${plural(g.seats.length, 'player')}</b><span>${plural(g.thorns, 'Thorn')} among you</span>`
       : g.phase === 'end' ? `<b>Game over</b><span>${tally('held')} held, ${tally('broken')} broken</span>`
       : `<b>Night ${g.window + 1} of 5</b><span>${tally('held')} held, ${tally('broken')} broken</span>`}</div>${c}`));
   }
   renderDock();
 
-  scene.hidden = !!S && (!g || g.phase === 'end' || (!big && (g.phase === 'reveal' || (g.phase === 'lit' && g.lantern.holder === S.you))));
+  scene.hidden = hall || !!S && (!g || g.phase === 'end' || (!big && (g.phase === 'reveal' || (g.phase === 'lit' && g.lantern.holder === S.you))));
   if (!S) put(scene, '<div class="great" data-key="great"><img src="/art/rose.webp" alt="" width="900" height="900"></div><h1>Thornglass</h1>');
   document.body.classList.toggle('red', !!shown && tally('broken') === 2 && g.phase !== 'end' || g?.phase === 'strike');
   document.querySelectorAll('#light i').forEach((el, i) => (el.style.opacity = shown ? (shown[i].result === 'held' ? 1 : 0) : ''));
-  if (g) {
+  if (g && !hall) {
     put(scene, big ? board.windows(S, shown) : `<ol class="row" data-key="row">${shown.map((w, i) => {
       const state = w.result ?? (i === g.window ? 'now' : 'next');
       return `<li data-state="${state}" aria-label="Window ${i + 1}: ${w.result ?? `a guard of ${w.size}`}"><div class="pane"><img class="dim" src="/art/window-${i + 1}.webp" alt=""><img class="whole" src="/art/window-${i + 1}.webp" alt=""><img class="gone" src="/art/broken-${i + 1}.webp" alt=""></div><span class="plaque">${w.size}</span></li>`;
@@ -501,6 +605,7 @@ function render() {
   }
 
   if (!S) put(stage, home());
+  else if (hall) renderHall(key, shown);
   else if (big && !g) put(stage, board.lobby(S, { qr: qr(inviteUrl()), url: place(), toggles: toggles() }));
   else if (big) put(stage, board.stage(S, key, shown));
   else if (!g) put(stage, lobby());
@@ -519,19 +624,24 @@ function render() {
   if (g?.phase === 'nightResult' && ui.playing !== key) {
     ui.playing = key;
     // The words wait for the glass: they appear when the film reaches that moment.
-    const tell = () => { if (ui.key === key && ui.reveal !== key) { ui.reveal = key; render(); if (big) glide(reel.querySelector('.words'), {}, { from: { y: 22, opacity: 0 }, ...FEEL.enter }); } };
+    const tell = () => { if (ui.key === key && ui.reveal !== key) { ui.reveal = key; render(); if (big && !hall) glide(reel.querySelector('.words'), {}, { from: { y: 22, opacity: 0 }, ...FEEL.enter }); } };
     const n = g.window + 1, { result } = g.windows[g.window];
+    if (hall) { setTimeout(tell, 8000); if (look.state !== 'on') setTimeout(tell, 300); }
+    else {
     if (big) { reel.innerHTML = `<div class="fx"><img src="/art/window-${n}.webp" alt=""></div><div class="words"></div>`; reel.hidden = false; glide(reel, {}, { from: { opacity: 0 }, ...FEEL.enter }); }
     const el = (big ? reel : stage).querySelector('.fx');
     const still = () => { el.innerHTML = `<img src="/art/${result === 'held' ? 'window' : 'broken'}-${n}.webp" alt="">`; sound.play(result === 'held' ? 'held' : 'lost', { gain: 0.8 }); setTimeout(tell, 0); };
     if (calm()) still();
     else show((ui.night = new Film(el, 'window', { window: n, result }, { sound, onTitle: tell }))).catch(still);
     setTimeout(tell, 7000);
+    }
   }
   if (big && !reel.hidden) {
     if (g?.phase !== 'nightResult') clearReel();
     else if (ui.reveal === key) put(reel.querySelector('.words'), board.verdict(S));
   }
+  if (hall && look.hall?.ready) look.hall.show(S, { elapsed: lasted(), now: lasted });
+  if (g?.phase === 'nightResult' && S && !big && ui.reveal === key) renderVeil(key);
   renderSheet();
 }
 
@@ -546,6 +656,8 @@ function clearReel() {
 function playEnding(reason, text) {
   const e = ENDINGS[reason], g = S?.game;
   ui.film?.stop();
+  if (look.hall) look.hall.paused = true;
+  if (haze.hall) haze.hall.paused = true;
   closeSheet();
   const caption = ending.querySelector('.caption'), title = ending.querySelector('h2'), button = ending.querySelector('.btn');
   caption.classList.remove('on');
@@ -588,6 +700,8 @@ function closeEnding() {
   const film = ui.film;
   ui.film = null;
   ui.job = null;
+  if (look.hall) look.hall.paused = false;
+  if (haze.hall) haze.hall.paused = !S;
   sound.end();
   const next = stage.querySelector('[data-act]');
   if (next && ui.key.startsWith('end')) glide(next, {}, { from: { y: 30, opacity: 0 }, delay: 120, ...FEEL.enter });
@@ -615,8 +729,9 @@ function mark(g, last) {
   if (g.phase === 'vote') sound.play('toll', { gain: 0.8 });
   if (g.phase === 'voteResult') {
     const sent = g.windows[g.window].proposals.at(-1).approved;
-    sound.play(sent ? 'send' : 'back', { gain: 0.8 });
-    if (!sent) sound.play('puff', { gain: 0.7, after: 0.35, pan: 0.4 });
+    if (inHall() && look.state === 'on') look.hall.onCount = () => sound.play(sent ? 'send' : 'back', { gain: 0.8 }); // once the hands are up
+    else sound.play(sent ? 'send' : 'back', { gain: 0.8 });
+    if (!sent && !inHall()) sound.play('puff', { gain: 0.7, after: 0.35, pan: 0.4 });
   }
   if (g.phase === 'lit') sound.play('lantern', { gain: 0.8 });
   if (last && g.waiting.includes(S.you) && /propose|night$|strike|lantern/.test(g.phase)) sound.play('yours', { gain: 0.8 });
@@ -712,6 +827,8 @@ const actions = {
   invite: share,
   screen: () => net.send(linkCode ? { t: 'screen', code: linkCode } : { t: 'screen' }) || toast('Can’t reach the server yet. Try again in a moment.'),
   manage: () => openSheet('manage'),
+  votes: () => { ui.votes = !ui.votes; render(); },
+  look: () => { look.plain = !look.plain; try { localStorage.setItem(LOOK, look.plain ? 'plain' : 'hall'); } catch { /* it just won't be remembered */ } render(); },
   skip: () => act({ type: 'skip' }),
   stop: () => openSheet('stop'),
   reallyStop: () => {
@@ -826,6 +943,7 @@ const net = new Net({
   },
   state(m) {
     S = m.s;
+    S.began = performance.now() - (S.age ?? 0);
     render();
   },
   error(m) {
@@ -840,11 +958,11 @@ const net = new Net({
 
 function toHome() {
   if (S) {
-    // Reload without the old code in the address, after the message has been read.
     S = null;
+    linkCode = ui.code = '';
+    ui.votes = false;
     closeSheet();
     history.replaceState(null, '', '/');
-    setTimeout(() => location.reload(), 1600);
   }
   render();
 }
@@ -856,3 +974,7 @@ if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
   }).catch(() => {});
 }
 render();
+// The bricks appear once both torches' pictures are here, so the light never jumps.
+Promise.all(['l', 'r'].map((s) => { const i = new Image(); i.src = `/art/bricks-${s}.webp`; return i.decode(); })).catch(() => {}).then(() => document.documentElement.classList.add('lit'));
+// Fetch the table while people are still typing their names, so it is there the moment they sit down.
+if (!roomy.matches) setTimeout(() => (window.requestIdleCallback ?? setTimeout)(readyVeil), 1200);

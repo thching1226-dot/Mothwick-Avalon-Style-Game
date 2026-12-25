@@ -4,7 +4,7 @@ A medieval party game of secret roles for 5 to 10 people. Everyone joins from th
 
 Five stained-glass windows keep the dark out of a chapel. The Vigil needs three of them to hold. The Thorns, hidden among them, need three of them broken. Pick guards, vote, bluff, and work out who to trust. If the Vigil gets there, the Breaker has one last swing: name the Glazier and the Thorns steal the win.
 
-![Phone screens from the game: the start page, a secret card, the lantern and scenes from the endings](docs/screens.png)
+![Phone screens from the game: the start page, the lobby and a vote with the hall behind them, a secret card, and scenes from the endings](docs/screens.png)
 
 ## Put it online
 
@@ -18,17 +18,22 @@ On the free plan the game goes to sleep after 15 quiet minutes, so the first vis
 
 ## Use an iPad or laptop as the big screen
 
-Open the game's address on an iPad, a laptop or anything else with a large screen, and press **Open the big screen**. It opens a room with a QR code for everyone to scan, and then runs the game from there:
+Open the game's address on an iPad, a laptop or anything else with a large screen, and press **Open the big screen**. It opens a room with a QR code for everyone to scan, and gives the screen a seat in the hall:
 
-- the five windows, what became of each, and who was guarding
-- whose turn it is, who has voted and who everyone is waiting for
-- a table of every vote so far
-- the films and the music, so ten phones don't have to
-- buttons to deal the cards, change the roles, skip a wait, let a bot stand in for a lost phone, or call the game off
+![The big screen just after a vote fails: ten people round a candlelit table, five stained-glass windows, hands raised for and thumbs turned down against](docs/big-screen.png)
 
-It never shows anyone's card, because the server never sends it one.
+- **Everyone at the table is a player.** Someone sits down each time a person joins. They chat, drink, look at whoever is talking, point at the people they pick, and turn over their votes: a raised hand to send the guard, a thumb down to hold it back.
+- **Five candles, five chances.** Each failed vote sends a draught through the hall and one candle goes out.
+- **Five windows round the room.** The moon shines through the one being guarded tonight. If it holds, it glows. If it breaks, the glass falls into the hall and briars climb in.
+- **The guard carry swords**, the lantern lights up whoever is being checked, and the Breaker has the hammer.
 
-![The big screen during a vote: five windows, the players, and every vote so far](docs/big-screen.png)
+Names and what each person is doing float over their heads. Press **Votes** for a table of every vote so far, which is always there on an iPad held upright. The screen also plays the films and the music, deals the cards, changes the roles, skips a wait, lets a bot stand in for a lost phone and calls the game off.
+
+It never shows anyone's card, because the server never sends it one. How someone moves says nothing about their role.
+
+Press **Plain view** for a simple page with the same facts. The screen switches to it by itself if the device can't draw the hall or is set to reduce motion.
+
+**Every phone shows the same hall behind its page**, small and out of focus: the same people talking, voting and drinking at the same moment as on the big screen. The server tells each device how long the current moment has lasted, so they stay in step even if a phone sleeps or joins late. Phones set to reduce motion or save data get a still picture instead.
 
 If someone has already started a room on their phone, open the same link on the big screen and press **Show room**. It shows the game straight away. To let it run the game too, the host turns on **Let the big screen run the game** on their phone.
 
@@ -105,12 +110,14 @@ There is a different piece of music for waiting, looking at your card, talking i
 - `src/rooms.js` handles rooms, seats and timers. `src/bots.js` has the bots.
 - `server.js` serves the page and the live connection.
 - `public/` is what runs on the phone and the big screen. There is no build step. `app.js` is the phone, `board.js` is the big screen, `motion.js` moves everything on the page, `physics.js` moves everything in the films, `gl.js` draws them, `films.js` stages the scenes and `audio.js` plays the sound.
-- `art/` holds the Python scripts that paint the stained glass. You only need them to change the pictures: `pip install numpy scipy opencv-python`, then run `python art/roles.py`, `python art/chapel.py` and `python art/scene.py`.
+- `public/hall/` is the 3D hall. `hall.js` decides what everyone does, `people.js` moves them, `gfx.js` draws it for a big screen, and `veil.js` draws a light, blurred copy behind each phone's page (about 500 KB).
+- `art/hall/` sculpts the hall. Every face, sword and antler is a formula in C++, turned into triangles by `bake.py`. The two commands are at the top of that file. `lite.py` makes the light copy for phones, and `check.py` goes through a rehearsed game (`rehearse.mjs`) looking for anything that passes through anything else.
+- `art/` holds the Python scripts that paint the stained glass. You only need them to change the pictures: `pip install numpy scipy opencv-python`, then run `python art/roles.py`, `python art/chapel.py`, `python art/scene.py` and, for the brick wall on the front page, `python art/bricks.py` (needs `g++`).
 - `sound/` holds the Python scripts that make every instrument, piece and effect from scratch. Run `python sound/music.py` and `python sound/effects.py` (needs `ffmpeg`).
 
 Roles stay on the server. Each phone is sent only its own card, so nobody can cheat by looking at the page's code.
 
-Run the tests with `npm test`. They include checks of the physics against known answers, like free fall, terminal speed and energy never increasing, and that nothing shakes when it should be still.
+Run the tests with `npm test`. They include checks of the physics against known answers, like free fall, terminal speed and energy never increasing, and that nothing shakes when it should be still. In the hall, they check that cups are held and not worn, that no hand goes into the table or another arm, and that two devices show the same scene.
 
 ## Credits
 

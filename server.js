@@ -19,6 +19,7 @@ const TYPES = {
   '.mp3': 'audio/mpeg',
   '.json': 'application/json',
   '.woff2': 'font/woff2',
+  '.bin': 'application/octet-stream',
   '.txt': 'text/plain; charset=utf-8',
   '.webmanifest': 'application/manifest+json',
 };
@@ -73,7 +74,7 @@ async function serve(req, res, port) {
     res.writeHead(200, {
       ...headers,
       'Content-Type': TYPES[ext] ?? 'application/octet-stream',
-      'Cache-Control': /woff2|webp|png|mp3|json/.test(ext) ? 'public, max-age=86400' : 'no-cache',
+      'Cache-Control': /woff2|webp|png|mp3|json|bin/.test(ext) ? 'public, max-age=86400' : 'no-cache',
     });
     res.end(req.method === 'HEAD' ? undefined : body);
   } catch {

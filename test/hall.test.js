@@ -1,0 +1,140 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { everything, go, room, stage } from './stage.mjs';
+
+const { BONES, CAST, HANDS, LIPS, Person, SEAT, THINGS, TOP, TOUCH, add, mul, qr, sub } = await import('/hall/people.js');
+
+const read = (f) => readFileSync(new URL(`../public/${f}`, import.meta.url));
+const meta = JSON.parse(read('3d/hall.json'));
+
+const lite = JSON.parse(read('3d/hall-lite.json'));
+
+for (const [file, list, most] of [['hall', meta, 7.8e6], ['hall-lite', lite, 6e5]]) test(`the sculptures in ${file} match their list`, () => {
+  const data = read(`3d/${file}.bin`);
+  assert.equal(data.byteLength, list.verts * 16 + list.indices * 2);
+  const index = new Uint16Array(data.buffer.slice(data.byteOffset + list.verts * 16, data.byteOffset + data.byteLength));
+  for (const [name, m] of Object.entries(list.meshes)) {
+    let top = 0;
+    for (let i = m.i; i < m.i + m.count; i++) top = Math.max(top, index[i]);
+    assert.ok(top < m.verts, `${name} points past its own corners`);
+    for (let v = m.v; v < m.v + m.verts; v += 7) {
+      const at = v * 16;
+      assert.ok(data[at + 12] < 40 && data[at + 13] < BONES && data[at + 14] < BONES, `${name} uses a material or bone that doesn't exist`);
+    }
+  }
+  assert.ok(data.byteLength < most, `${file}.bin has grown to ${data.byteLength} bytes`);
+});
+
+test('every part a person needs has been sculpted, for screens and for phones', () => {
+  assert.equal(CAST.length, 10);
+  assert.equal(new Set(CAST.map((c) => c.head)).size, 10, 'ten different faces');
+  for (const list of [meta, lite]) for (const c of CAST) for (const k of [c.head, c.body, `sleeve${c.sleeve}`, `sleeve${c.sleeve}R`, 'hand', 'handR', 'goblet', 'sword', 'lantern', 'hammer']) assert.ok(list.meshes[k], k);
+});
+
+const bones = new Float32Array(BONES * 12 * 12);
+const seat = (row = 0) => { const p = new Person(meta.arm, row, bones, row); p.sit(0.4, SEAT); p.at = [0, 1.36, 0]; return p; };
+const run = (p, s) => { for (let i = 0; i < s * 60; i++) p.update(1 / 60); };
+
+test('hands get where they are going, and arms keep their length', () => {
+  for (const [name, pose] of Object.entries(HANDS)) {
+    const p = seat(); p.both(pose, pose); run(p, 2.5);
+    for (const h of p.hands) {
+      const off = Math.hypot(h.p[0].x - h.wrist[0], h.p[1].x - h.wrist[1], h.p[2].x - h.wrist[2]);
+      assert.ok(off < 0.06, `${name}: the wrist stops ${(off * 100).toFixed(1)} cm short`);
+      if (h.wrist[2] > 0.37) assert.ok(h.wrist[1] > 0.995, `${name}: a wrist is inside the table`);
+    }
+    assert.ok(bones.every(Number.isFinite), name);
+    for (let b = 0; b < BONES; b++) { // bones turn; they never stretch or skew
+      const r = [0, 1, 2].map((i) => [...bones.subarray(b * 12 + i * 4, b * 12 + i * 4 + 3)]);
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) assert.ok(Math.abs(r[i][0] * r[j][0] + r[i][1] * r[j][1] + r[i][2] * r[j][2] - (i === j)) < 1e-3, `${name}, bone ${b}`);
+    }
+  }
+});
+
+test('nobody twitches: going from any gesture to any other is smooth', () => {
+  const names = Object.keys(HANDS), p = seat(3); let last = null, before = null, worst = 0;
+  for (let k = 0; k < 40; k++) {
+    p.both(names[(k * 7) % names.length], names[(k * 11 + 3) % names.length]);
+    for (let i = 0; i < 40; i++) {
+      p.update(1 / 60);
+      const now = p.hands.map((h) => [...h.wrist]);
+      if (last) for (const s of [0, 1]) { const d = Math.hypot(...now[s].map((v, j) => v - last[s][j])); worst = Math.max(worst, d); }
+      before = last; last = now;
+    }
+  }
+  assert.ok(worst < 0.075, `a wrist jumped ${(worst * 100).toFixed(1)} cm in one frame`);
+  assert.ok(before);
+});
+
+test('people look at whoever they are told to', () => {
+  const a = seat(1), b = seat(2); b.sit(-0.9, SEAT); run(b, 1); a.at = b.world(b.eyeAt); run(a, 2);
+  const from = a.world(a.eyeAt), to = b.world(b.eyeAt), d = to.map((v, i) => v - from[i]), l = Math.hypot(...d), eye = a.look.subarray(0, 3);
+  assert.ok((d[0] * eye[0] + d[1] * eye[1] + d[2] * eye[2]) / l > 0.97);
+});
+
+test('a sip: the cup is held, not worn, meets the lips, and goes back exactly where it was', () => {
+  const p = seat(2), cup = p.held.cup, home = [...cup.p], stages = []; run(p, 1); p.take('cup', 'drink');
+  let grip = null, nearest = 9, tip = 0;
+  for (let i = 0; i < 60 * 8 && p.busy(1); i++) {
+    p.update(1 / 60); const j = p.hands[1].job; if (j && j.stage !== stages.at(-1)) stages.push(j.stage);
+    assert.ok(cup.p[1] > TOP - 1e-6, 'the cup sinks into the table');
+    if (!j || !/lift|hold|lower/.test(j.stage)) { grip = null; continue; }
+    const w = p.hands[1].wrist, hand = [-w[0], w[1], w[2]], off = Math.hypot(...sub(hand, add(cup.p, qr(cup.q, [0, 0.112, 0])))); // from the wrist to where the palm meets the cup
+    if (grip != null) assert.ok(Math.abs(off - grip) < 0.004, 'the cup slides in the hand'); grip = off;
+    if (j.stage === 'hold') { const rim = add(cup.p, qr(cup.q, [0, 0.18, -0.046])), lips = add(qr(p.headQ, LIPS), p.headP); nearest = Math.min(nearest, Math.hypot(...sub(rim, lips))); tip = Math.max(tip, Math.acos(qr(cup.q, [0, 1, 0])[1])); }
+  }
+  assert.deepEqual(stages, ['reach', 'close', 'lift', 'hold', 'lower', 'open']);
+  assert.ok(nearest < 0.012, `the rim stops ${(nearest * 1000).toFixed(0)} mm from the lips`); assert.ok(tip > 0.7, 'nobody drinks from a level cup');
+  assert.deepEqual([...cup.p], home);
+});
+
+// art/hall/check.py measures the real sculptures against one another; this is the quick version, run every time.
+test('through a whole game, no hand goes into the table, a cup, or the other arm', () => {
+  const worst = {}, note = (k, d, where) => { if (d > (worst[k]?.[0] ?? 0)) worst[k] = [d, where]; };
+  const rod = (p, a, b) => { const d = sub(b, a), t = Math.min(1, Math.max(0, sub(p, a).reduce((s, v, i) => s + v * d[i], 0) / d.reduce((s, v) => s + v * v, 0))); return Math.hypot(...sub(p, add(a, mul(d, t)))); };
+  for (const n of [5, 10]) everything(n, `CODE${n}`, (hall, name) => {
+    for (const p of hall.people.values()) for (const s of [0, 1]) {
+      const H = p.hands[s], A = p.arm, m = (v) => (s ? [-v[0], v[1], v[2]] : v), J = p.bend({ q: H.q, p: sub(H.wrist, qr(H.q, A.W)) }, H.c.x, H.i.x, H.t.x), where = `${n} people, ${name}, ${hall.time.toFixed(1)} s, seat ${p.order}, ${H.job?.name ?? 'free'}`, O = p.hands[1 - s], mo = (v) => (s ? v : [-v[0], v[1], v[2]]);
+      TOUCH.forEach(([b, x, y, z], i) => {
+        const v = m(add(qr(J[b].q, add(A.W, add(mul(A.side, x), add(mul(A.up, y), mul(A.fwd, z))))), J[b].p)); if (!i) return;
+        if (Math.hypot(v[0], SEAT - v[2]) < 1.7 && v[1] > 0.85) note('table', TOP + 0.004 - v[1], where);
+        if (H.job?.name !== 'cup') { const c = p.held.cup; note('cup', 0.042 - rod(v, c.p, add(c.p, qr(c.q, [0, 0.18, 0]))), where); }
+        if (O.elbow) note('arm', 0.030 - rod(v, mo(O.elbow), mo(O.wrist)), where);
+      });
+    }
+  }, 0.5);
+  for (const [k, [d, where]] of Object.entries(worst)) assert.ok(d < 0.006, `a hand goes ${(d * 1000).toFixed(0)} mm into the ${k}: ${where}`);
+});
+
+test('on a slow device nobody shakes themselves to pieces', () => {
+  for (const step of [1 / 29.5, 1 / 18, 0.1]) everything(7, 'SLOW', (hall, name) => {
+    for (const p of hall.people.values()) {
+      const at = p.row * BONES * 12, b = hall.gfx.bones; for (let i = 0; i < BONES * 12; i++) assert.ok(Math.abs(b[at + i]) < (i % 4 === 3 ? 2.6 : 1.001), `${name}: a bone has gone to ${b[at + i]} at ${(1 / step).toFixed(0)} pictures a second`);
+      for (const k of p.face) assert.ok(Math.abs(k) < 1.8, `${name}: a face has come apart`);
+    }
+  }, 0.4, step);
+});
+
+test('two devices that joined at different times and run at different speeds show the same scene', () => {
+  const S = room(8, 'SYNC'); S.players.forEach((p, i) => (p.face = i)); let clock = 0;
+  const a = stage(), b = stage(), now = () => clock, opts = () => ({ elapsed: clock, now }); a.show(S, opts());
+  const both = (s, late) => { for (let t = 0; t < s; t += 0.2) { go(a, 0.199); if (late) for (let i = 0; i < 5; i++) b.tick(0.04); clock += 0.2; } };
+  both(37, false); b.show(S, opts()); both(14, true); // a phone that arrives half a minute late, drawing 25 pictures a second
+  let talks = 0, seen = 0, apart = 0;
+  for (let k = 0; k < 60; k++) {
+    both(0.4, true); const said = (h) => h.talks.filter((t) => clock > t.from + 0.4 && clock < t.until - 0.4).map((t) => `${t.p.id} to ${t.to.id} from ${t.from.toFixed(3)}`).sort(); assert.deepEqual(said(a), said(b)); talks += said(a).length;
+    for (const [id, p] of a.people) { const q = b.people.get(id); assert.equal(p.cast, q.cast); for (const s of [0, 1]) { seen++; const d = Math.hypot(...sub(p.hands[s].wrist, q.hands[s].wrist)); if (d > 0.08) apart++; } }
+  }
+  assert.ok(talks > 60, 'nobody said much');
+  assert.ok(apart / seen < 0.06, `hands are somewhere else ${((apart / seen) * 100).toFixed(1)}% of the time`);
+});
+
+test('phones only ever fetch the light copy, and the hall never asks for a role before the end', () => {
+  const app = read('app.js').toString(), hall = read('hall/hall.js').toString(), light = hall.slice(hall.indexOf('async loadLite()'), hall.indexOf('async load()'));
+  assert.ok(!/^import .*hall\//m.test(app) && /new Hall\(veilBox, \{ lite: true \}\)/.test(app));
+  assert.ok(light.includes('/3d/hall-lite.bin') && !/hall\.bin|gfx\.js|window-/.test(light), 'the light copy loads something heavy');
+  assert.match(hall, /async load\(\) \{\n\s+if \(this\.lite\) \{[^\n]*return this\.open\(\); \}/);
+  assert.ok(!/\.me\b/.test(hall), 'the hall must never look at anyone’s own card');
+  for (const line of hall.split('\n')) if (/\broles\b/.test(line)) assert.match(line, /ph === 'end'/);
+});
