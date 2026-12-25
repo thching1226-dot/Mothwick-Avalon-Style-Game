@@ -3,6 +3,7 @@
 // out its sounds at the moment they happen.
 
 import { World, Room, Lead, Stem, Swing, Flame, seeded, area } from '/physics.js';
+import { FEEL, glide, moving, settled } from '/motion.js';
 import { Renderer, Shape, mat, preload, rosebud } from '/gl.js';
 
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
@@ -190,7 +191,28 @@ class Breakage {
     const plate = this.world.plate.bind(this.world);
     this.world.plate = (poly, ...a) => { const b = plate(poly, ...a); b.shape = poly; return b; };
   }
+  // Working out how a window will shatter takes longer than one frame. So the glass is
+  // cut in advance, while nothing is moving, and only let go when the blow lands.
+  cut(win, at, v, reach, seed) {
+    const whole = win.list.filter((p) => !p.broken), before = this.world.bodies.length;
+    this.world.strike(win.list, at, v, { reach, seed });
+    const bodies = this.world.bodies.slice(before), panes = whole.filter((p) => p.broken), mesh = pieces(this.r, win, bodies), was = bodies.map((b) => [b.active, b.held]);
+    for (const b of bodies) b.active = b.held = false;
+    for (const p of panes) p.broken = false;
+    this.r.pose(mesh);
+    (this.ready ??= new Map()).set(win, { at, reach, panes, mesh, bodies, was });
+  }
   strike(win, at, v, reach, seed) {
+    const cut = this.ready?.get(win);
+    if (cut) {
+      this.ready.delete(win);
+      cut.bodies.forEach((b, i) => { [b.active, b.held] = cut.was[i]; });
+      for (const p of cut.panes) p.broken = true;
+      win.sheet.hit(cut.at, v, cut.reach * 0.95);
+      this.shards.push(cut.mesh);
+      win.refresh(true);
+      return;
+    }
     const before = this.world.bodies.length;
     this.world.strike(win.list, at, v, { reach, seed });
     win.sheet.hit(at, v, reach * 0.95);
@@ -242,11 +264,11 @@ const films = {
     const w = await Pane3.make(r, `window-${n}`, [0, 2.75], [0.66, 1.32]), room = building(r, [w]), rng = seeded(n * 13);
     const held = result === 'held', brk = held ? null : new Breakage(r, [w], n * 7 + 1);
     const at = [0.1 - (n % 3) * 0.1, 2.9 + (n % 2) * 0.16, WZ];
-    if (brk) brk.throw(at, [0.7 - (n % 2) * 1.4, -0.8, 10.5], 1.15, 0.052);
+    if (brk) { const v = [0.7 - (n % 2) * 1.4, -0.8, 10.5]; brk.throw(at, v, 1.15, 0.052); brk.cut(w, at, v, 0.27, n * 11); }
     let said = false;
     const eye = [0.62, 2.35, 4.1], dust = { count: 160, box: [[-1.4, 0.8, 0.05], [1.4, 4, 3.4]] };
     return {
-      length: held ? 4.2 : 4.6, title: held ? 2.2 : 1.75,
+      length: held ? 4.2 : 4.6, title: held ? 2.2 : 1.75, cut: true,
       step(h, t) {
         if (held && t >= 1.2 && !said) { said = true; emit('held', { t, gain: 0.8, pan: 0 }); }
         if (brk) {
@@ -304,6 +326,11 @@ const films = {
     const swing = new Swing({ head: 4.2, reach: R, angle: 0.5 });
     let phase = 'lift', now = 0, hitAt = 0, set = 0, bite = 0;
     const T = { lift: 0.9, up: 2.35, go: 2.85 };
+    { // where and how fast the hammer will arrive
+      const s = new Swing({ head: 4.2, reach: R, angle: 3.72 }); s.torque = -31 * s.inertia;
+      for (let i = 0; i < 600 && !(S[2] + Math.sin(s.angle) * R > WZ - 0.1 && s.angle < 2.5); i++) s.tick(1 / 120);
+      brk.cut(w, [S[0] - 0.1, S[1] - Math.cos(s.angle) * R], [0.4, Math.sin(s.angle) * s.speed * R * 0.55, Math.abs(Math.cos(s.angle) * s.speed * R)], 0.3, 5);
+    }
     const pose = () => { const a = swing.angle, d = [0.0, -Math.cos(a), Math.sin(a)], tip = [S[0] - 0.1 + d[0] * R, S[1] + d[1] * R, S[2] + d[2] * R]; return { d, tip }; };
     return {
       length: 10.5, title: 7.4,
@@ -375,6 +402,7 @@ const films = {
     const lights = [-0.4, -0.13, 0.15, 0.42].map((x, i) => candle(r, rng, x, 0.34, 0.27, [0.2, 0.3, 0.24, 0.16][i], 0.027));
     const times = [1.0, 2.05, 3.25], stones = hit.map((i, k) => {
       const [x, y] = spots[i], p = [x + (0.06 - x * 0.03), y + 0.12 + 0.05 * k, WZ], v = [-x * 0.6 + 0.25, -0.6 - 0.15 * k, 10.5 + k];
+      brk.cut(wins[i], p, v, k === 2 ? 0.2 : 0.17, 5 + i * 3);
       return { i, k, p, s: brk.throw(p, v, times[k], k === 2 ? 0.062 : 0.05) };
     });
     const grow = 4.6, stems = [], broken = [];
@@ -384,6 +412,7 @@ const films = {
       for (let k = 0; k < n; k++) {
         const up = i % 2 ? 0 : 1, spread = -1.57 + ((k + 0.5) / n - 0.5) * (up ? 5.0 : 4.2) + (rng() - 0.5) * 0.35, trail = Math.abs(spread + 1.57);
         const at = [hole[0] + (rng() - 0.5) * 0.2, hole[1] + (rng() - 0.5) * 0.16, late < 0 ? -0.4 : -0.46];
+        if (late >= 0 && !k) brk.cut(w, at, [0.1, -0.5, 2.1], 0.19, 5 + i * 3);
         const stem = new Stem(at, [(rng() - 0.5) * 0.3, 0.1, 1], (1.2 + rng() * 0.95) * (trail < 0.9 ? 1.35 : 1), 0.015 + rng() * 0.016, rng, { room: brk.world.room, heading: spread, clear: -0.1 + rng() * 0.16, hug: 0.045 + rng() * 0.12, flower: k % 3 === 2 ? 0 : 1, look: (rng() - 0.5) * 0.7 });
         stems.push({ id: stems.length, stem, i, from: grow + (late < 0 ? 0.1 + rng() * 1.1 : 0.55 + late * 0.75 + (k ? 0.25 + rng() * 0.9 : 0)), takes: 3.3 + rng() * 0.9, size: 0.1 + rng() * 0.036, open: 0, bud: 0 });
       }
@@ -556,6 +585,9 @@ export class Film {
     Object.assign(this, { host, name, options, onTitle, onEnd, sound, t: 0, step: 1 / 120, cues: [] });
   }
   async build() {
+    await settled(); // setting up is heavy, so let anything that is moving finish first
+    await prepare();
+    if (this.stopped) return;
     const r = (this.r = renderer());
     if (shared.film && shared.film !== this) shared.film.stop();
     shared.film = this;
@@ -567,7 +599,13 @@ export class Film {
     this.scene = await films[this.name]({ r, asp: () => this.asp, emit, ...this.options });
     if (this.stopped) return;
     r.canvas.className = 'film';
-    this.host.replaceChildren(r.canvas);
+    r.canvas.motion?.cancel();
+    r.canvas.style.opacity = 0;
+    this.poster = [...this.host.children].filter((x) => x !== r.canvas); // what was here stays until the film can take over
+    this.host.append(r.canvas);
+    this.seek(0); // the first picture takes the longest, so it is drawn while nobody can see it
+    await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+    if (this.stopped) return;
     this.resize = () => { if (this.host.isConnected && this.scene) { this.fitted(); this.r.render && this.seek(this.t); } };
     addEventListener('resize', this.resize);
     return this;
@@ -586,13 +624,14 @@ export class Film {
     }
     if (draw) {
       const v = this.scene.view(this.t);
-      this.r.render({ time: this.t, stone: this.stone, fade: smooth(span(this.t, 0, 0.45)), ...v });
+      this.r.render({ time: this.t, stone: this.stone, fade: this.scene.cut ? 1 : smooth(span(this.t, 0, 0.45)), ...v });
     }
     if (!this.titled && this.t >= (this.scene.title ?? Infinity)) { this.titled = true; this.onTitle?.(); }
     if (!this.ended && this.t >= this.scene.length) { this.ended = true; this.onEnd?.(); }
   }
   start() {
-    let last = null, slow = 0, frames = 0;
+    let last = null, slow = 0, frames = 0, turn = false;
+    glide(this.r.canvas, {}, { from: { opacity: 0 }, ...FEEL.enter }).then((there) => { if (there) for (const x of this.poster ?? []) x.remove(); });
     this.sound?.begin?.(this.name);
     let from = this.sound?.now?.() ?? null;
     const tick = (at) => {
@@ -603,7 +642,8 @@ export class Film {
       let to = this.t + Math.min(0.1, dt);
       const clock = from === null ? null : this.sound.now(); // null if the sound was switched off meanwhile
       if (clock === null) from = null; else { const c = clock - from; if (Math.abs(c - to) < 0.6) to = mix(to, c, 0.25); else if (c > to) to += Math.min(0.12, c - to); }
-      this.seek(to);
+      // While a pop-up is on the move, draw every other frame and leave it room.
+      this.seek(to, !moving() || (turn = !turn));
       // Give up sharpness before smoothness on slower phones.
       if (dt > 0 && dt < 0.25) { slow = mix(slow || dt, dt, 0.08); if (++frames > 20 && slow > 0.024 && this.r.scale > 0.45) { this.r.scale *= 0.85; frames = 0; } }
       if (this.t < this.scene.length + 12) this.raf = requestAnimationFrame(tick);
@@ -618,9 +658,38 @@ export class Film {
   }
 }
 
-// Compile everything ahead of time, so the first film doesn't stall the moment it matters.
-export async function prepare() {
-  const r = renderer();
-  for (const n of ['stone', 'mesh', 'rose', 'cast', 'pane', 'lead', 'cover', 'sky', 'shard', 'air', 'dust', 'flame', 'down', 'up', 'final', 'block', 'fluid', 'smoke']) { r.program(n); await new Promise((ok) => setTimeout(ok, 8)); }
+// The first time a graphics chip meets a new kind of drawing it stops to think,
+// sometimes for a whole second. So long before the first film, every program is
+// compiled, and one small picture with a bit of everything in it is drawn where
+// nobody can see. It is spread out, and gives way to anything moving on screen.
+const KINDS = ['stone', 'mesh', 'rose', 'cast', 'pane', 'lead', 'cover', 'sky', 'shard', 'air', 'dust', 'flame', 'down', 'up', 'final', 'block', 'fluid', 'smoke'];
+async function rehearse(r) {
+  await r.warm(KINDS);
   await stones(r);
+  await settled();
+  if (shared.film && !shared.film.stopped) return; // a film is already on
+  const rng = seeded(1), at = [0, 2.4], w = await Pane3.make(r, 'window-1', at, [0.5, 1]), room = building(r, [w]), brk = new Breakage(r, [w], 1), light = candle(r, rng, 0.4, 0.5, 0.6, 0.2, 0.03);
+  await settled();
+  brk.cut(w, at, [0, -0.5, 9], 0.2, 1);
+  brk.strike(w, at, [0, -0.5, 9], 0.2, 1);
+  brk.tick(1 / 60, 0, () => {});
+  const stem = new Stem([0, 2.4, 0.1], [0, 0, 1], 0.6, 0.02, rng, { heading: 0, flower: 1 }), bark = briars(r, [{ stem }]);
+  stem.grow(0.6); stem.tick(1 / 60);
+  bark.update();
+  await settled();
+  if (shared.film && !shared.film.stopped) return;
+  const tip = stem.tip();
+  r.size(96, 160, 1);
+  r.render({
+    time: 0, stone: await stones(r), camera: { eye: [0, 2, 5], at: [0, 2, 0], fov: 1 }, sun: { dir: sunDir(10, 30), colour: [1, 1, 1] }, sky: NIGHT, ambient: [0.02, 0.02, 0.02],
+    candles: [light, { key: true, at: [-1, 3, 4], power: 1 }], windows: [w], room, meshes: [...light.meshes, { mesh: bark.mesh }], cast: [bark.mesh], castBox: [-2, 0, 4, 5],
+    roses: [{ mesh: rosebud(r), open: 0.5, at: mat.set(tip.p, tip.x, tip.z, tip.y, 0.1) }], caps: [{ a: [0, 1, -1], b: [0, 2, -1], ra: 0.1, rb: 0.1 }], shards: brk.shards, dust: { count: 4, box: [[-1, 0, 0], [1, 4, 3]] },
+    smoke: { rect: [-0.5, 1, 1, 1], z: 1, grid: [16, 16], h: 1 / 60, due: 1 / 60, t: 0, gust: 0, sources: [{ x: 0, y: 1.5, smoke: 1, heat: 1 }] },
+  });
+  r.clear();
+}
+export async function prepare(window) {
+  const r = renderer();
+  await (r.ready ??= rehearse(r).catch((e) => { console.info('Could not warm up:', e.message); }));
+  if (window) for (const kind of ['glass', 'lead']) { await settled(); await r.texture(`/3d/window-${window}-${kind}.webp`); await new Promise((ok) => setTimeout(ok, 8)); }
 }

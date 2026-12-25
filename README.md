@@ -16,7 +16,25 @@ Five stained-glass windows keep the dark out of a chapel. The Vigil needs three 
 
 On the free plan the game goes to sleep after 15 quiet minutes, so the first visit can take about a minute to load. Rooms live in memory, so a restart ends any game in progress.
 
+## Use an iPad or laptop as the big screen
+
+Open the game's address on an iPad, a laptop or anything else with a large screen, and press **Open the big screen**. It opens a room with a QR code for everyone to scan, and then runs the game from there:
+
+- the five windows, what became of each, and who was guarding
+- whose turn it is, who has voted and who everyone is waiting for
+- a table of every vote so far
+- the films and the music, so ten phones don't have to
+- buttons to deal the cards, change the roles, skip a wait, let a bot stand in for a lost phone, or call the game off
+
+It never shows anyone's card, because the server never sends it one.
+
+![The big screen during a vote: five windows, the players, and every vote so far](docs/big-screen.png)
+
+If someone has already started a room on their phone, open the same link on the big screen and press **Show room**. It shows the game straight away. To let it run the game too, the host turns on **Let the big screen run the game** on their phone.
+
 ## Play on your own Wi-Fi
+
+On a Mac, double-click **Play on this Mac.command**. Otherwise:
 
 You need [Node.js](https://nodejs.org) 20 or newer.
 
@@ -29,7 +47,7 @@ Open the "Phones on this Wi-Fi" address it prints. Everyone has to be on the sam
 
 ## Try it alone
 
-Start a room and press **Add a bot** until you have five players. Bots only see what a person in their seat would see. To see the four endings without playing, press **Watch the endings** on the first screen.
+Start a room and press **Add a bot** until you have five players. Bots only see what a person in their seat would see. To see the four endings without playing, press **Endings** on the first screen.
 
 ## Roles
 
@@ -74,7 +92,7 @@ Phones set to reduce motion, or without 3D, get the final picture instead.
 
 There is a different piece of music for waiting, looking at your card, talking it over, voting, standing guard and the last blow, and one for each ending. The glass you hear landing is triggered by the glass you see landing.
 
-**By default only the host's phone plays the shared sound**, so ten phones at one table don't all play at once. If you're playing from different places, the host can turn on **Play on everyone's phone** under the speaker button. Anyone can switch music or effects on or off for their own phone. Guarding and breaking a window make the same sound, so nobody can listen in.
+**By default only one device plays the shared sound**, so ten phones at one table don't all play at once. That's the big screen if there is one, or else the host's phone. If you're playing from different places, the host can turn on **Play on everyone's phone** under **Sound**. Anyone can switch music or effects on or off for their own phone. Guarding and breaking a window make the same sound, so nobody can listen in.
 
 ## If something goes wrong mid-game
 
@@ -86,7 +104,7 @@ There is a different piece of music for waiting, looking at your card, talking i
 - `src/game.js` has the rules. It decides what each player is allowed to see.
 - `src/rooms.js` handles rooms, seats and timers. `src/bots.js` has the bots.
 - `server.js` serves the page and the live connection.
-- `public/` is what runs on the phone. There is no build step. `physics.js` moves things, `gl.js` draws them, `films.js` stages the scenes and `audio.js` plays the sound.
+- `public/` is what runs on the phone and the big screen. There is no build step. `app.js` is the phone, `board.js` is the big screen, `motion.js` moves everything on the page, `physics.js` moves everything in the films, `gl.js` draws them, `films.js` stages the scenes and `audio.js` plays the sound.
 - `art/` holds the Python scripts that paint the stained glass. You only need them to change the pictures: `pip install numpy scipy opencv-python`, then run `python art/roles.py`, `python art/chapel.py` and `python art/scene.py`.
 - `sound/` holds the Python scripts that make every instrument, piece and effect from scratch. Run `python sound/music.py` and `python sound/effects.py` (needs `ffmpeg`).
 

@@ -171,3 +171,113 @@ test('no message to a phone ever carries another player’s role or seat key', a
     assert.ok(!text.includes('"roles"'));
   }
 });
+
+async function bigScreen(t, app, code) {
+  const screen = new Phone(app.port);
+  await screen.opened;
+  screen.send({ t: 'screen', code });
+  await screen.until((p) => p.s, 'the big screen');
+  return screen;
+}
+
+test('a big screen can open a room and run it without a seat', async (t) => {
+  const app = await start({ port: 0, timing: { ...timing, voteResult: 5000, nightResult: 5000 } });
+  t.after(() => app.stop());
+  const screen = await bigScreen(t, app);
+  assert.deepEqual([screen.s.screen, screen.s.control, screen.s.players.length, screen.s.host], [true, true, 0, null]);
+  const phone = new Phone(app.port);
+  await phone.opened;
+  phone.send({ t: 'join', code: screen.s.code, name: 'Mei' });
+  await phone.until((p) => p.s);
+  assert.equal(phone.s.control, false, 'the screen runs this room, not the first phone');
+  assert.equal(phone.s.speaker, screen.s.you, 'the sound comes from the big screen');
+  phone.act({ type: 'start' });
+  await phone.error(/Only the host/);
+  for (let i = 0; i < 4; i++) screen.act({ type: 'addBot' });
+  screen.act({ type: 'options', options: { lantern: true } });
+  await screen.until((p) => p.s.players.length === 5 && p.s.options.lantern);
+  screen.act({ type: 'skip' });
+  await screen.error(/nothing to skip/);
+  screen.act({ type: 'start' });
+  await phone.until((p) => p.s.game?.me);
+  await screen.until((p) => p.s.game);
+  assert.equal(screen.s.game.me, null);
+  screen.act({ type: 'vote', yes: true });
+  await screen.error(/not in this game/);
+  phone.act({ type: 'ready' });
+  await screen.until((p) => p.s.game.phase === 'propose');
+  screen.act({ type: 'stop' });
+  await phone.until((p) => p.s.game === null, 'the game to be called off');
+});
+
+test('a big screen only sees what the whole table can see', async (t) => {
+  const { chooseMove } = await import('../src/bots.js');
+  const { app, phones: [me] } = await table(t, 1, 6);
+  const screen = await bigScreen(t, app, me.s.code);
+  me.act({ type: 'options', options: { lantern: true } });
+  me.act({ type: 'start' });
+  const moves = new Set();
+  await me.until((p) => {
+    const g = p.s.game;
+    if (!g) return false;
+    if (g.phase === 'end') return true;
+    const move = chooseMove(g), once = JSON.stringify([g.phase, g.window, g.windows[g.window].proposals.length, move]);
+    if (move && !moves.has(once)) { moves.add(once); p.act(move); }
+    return false;
+  }, 'the end');
+  await screen.until((p) => p.s.game?.phase === 'end', 'the end on the big screen');
+  let seen = 0;
+  for (const { s: { game: g } = {} } of screen.log.filter((m) => m.t === 'state')) {
+    if (!g || g.phase === 'end') continue;
+    seen++;
+    assert.equal(g.me, null);
+    const text = JSON.stringify(g);
+    assert.ok(!text.includes('"roles"') && !text.includes('"side"') && !text.includes('"lit":'), 'a secret reached the big screen');
+    assert.equal(!!g.shownThorns, g.phase === 'strike', 'the Thorns are only shown at the last blow');
+    if (g.phase === 'vote') assert.ok(!text.includes('"votes":{') || g.windows.every((w) => w.proposals.every((q) => Object.keys(q.votes).length === 7)), 'half-finished votes stay hidden');
+  }
+  assert.ok(seen > 5);
+});
+
+test('a screen that joins later needs the host’s say-so to run the room', async (t) => {
+  const { app, phones: [host, guest] } = await table(t, 2);
+  const screen = await bigScreen(t, app, host.s.code);
+  assert.equal(screen.s.control, false);
+  screen.act({ type: 'addBot' });
+  await screen.error(/Only the host/);
+  guest.act({ type: 'screensRun', on: true });
+  await guest.error(/Only the host/);
+  screen.act({ type: 'screensRun', on: true });
+  await screen.until((p) => p.log.filter((m) => m.t === 'error').length === 2);
+  host.act({ type: 'screensRun', on: true });
+  await screen.until((p) => p.s.control);
+  screen.act({ type: 'addBot' });
+  await host.until((p) => p.s.players.length === 3);
+  assert.equal(host.s.control, true, 'the host keeps control too');
+  host.act({ type: 'screensRun', on: false });
+  await screen.until((p) => !p.s.control);
+});
+
+test('a big screen that drops out can come back, and a phone takes over if it doesn’t', async (t) => {
+  const app = await start({ port: 0, timing: { ...timing, hostGrace: 150 } });
+  t.after(() => app.stop());
+  const screen = await bigScreen(t, app);
+  const { code, token } = screen.seat;
+  const phone = new Phone(app.port);
+  await phone.opened;
+  phone.send({ t: 'join', code, name: 'Mei' });
+  await phone.until((p) => p.s);
+  screen.ws.close();
+  await phone.until((p) => p.s.screens === 0);
+  const back = new Phone(app.port);
+  await back.opened;
+  back.send({ t: 'resume', code, token });
+  await back.until((p) => p.s?.screen && p.s.control, 'the screen to come back');
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(phone.s.control, false);
+  back.ws.close();
+  await phone.until((p) => p.s.control, 'the phone to take over');
+  phone.ws.close();
+  await new Promise((r) => setTimeout(r, 250));
+  assert.equal(app.rooms.rooms.size, 0, 'an empty room still closes');
+});

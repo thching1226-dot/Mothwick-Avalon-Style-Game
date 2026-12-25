@@ -17,10 +17,15 @@
   <div id="light" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
   <div id="app">
     <header id="bar"></header>
-    <div id="scene"></div>
-    <main id="stage"><noscript>Thornglass needs JavaScript turned on.</noscript></main>
+    <div id="view">
+      <div id="scene"></div>
+      <main id="stage"><noscript>Thornglass needs JavaScript turned on.</noscript></main>
+      <div id="ghosts" aria-hidden="true"></div>
+      <div id="reel" hidden></div>
+    </div>
+    <nav id="dock" aria-label="Menu"></nav>
   </div>
-  <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+  <dialog id="sheet" aria-labelledby="sheet-title"><div class="shade"></div><div class="panel"><div class="body"></div></div></dialog>
   <dialog id="ending" aria-labelledby="ending-title">
     <div class="screen"></div>
     <div class="caption"><h2 id="ending-title"></h2><p></p></div>

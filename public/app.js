@@ -1,19 +1,23 @@
 import qrcode from '/qrcode.mjs';
 import { Net } from '/net.js';
 import { Film, prepare } from '/films.js';
+import { FEEL, Popup, calm, glide, now, trade } from '/motion.js';
+import { ICONS } from '/icons.js';
+import { makeBoard } from '/board.js';
 import { preload } from '/gl.js';
 import { Sound } from '/audio.js';
 import { ROLES, SIDES, SETUP, OMENS, ENDINGS, RULES } from '/copy.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const bar = $('#bar'), scene = $('#scene'), stage = $('#stage'), sheet = $('#sheet'), toastBox = $('#toast'), ending = $('#ending');
+const bar = $('#bar'), view = $('#view'), scene = $('#scene'), stage = $('#stage'), dock = $('#dock'), ghosts = $('#ghosts'), reel = $('#reel'), toastBox = $('#toast'), ending = $('#ending');
+const popup = new Popup($('#sheet'), { onClose() { ui.sheet = null; ui.open = false; renderDock(); } });
 
 let S = null; // the latest state from the server
 let lan = null; // this computer's Wi-Fi address, when opened as localhost
 const sound = new Sound();
 const linkCode = /^\/([A-Za-z]{4})$/.exec(location.pathname)?.[1].toUpperCase() ?? '';
-const ui = { linked: true, picks: [], strike: null, light: null, open: false, seen: false, sheet: null, key: '', name: '', code: linkCode, shown: '', film: null };
+const ui = { linked: true, picks: [], strike: null, light: null, open: false, seen: false, sheet: null, key: '', name: '', code: linkCode, shown: '', film: null, veil: null };
 
 // ------------------------------------------------------------------- helpers
 
@@ -26,6 +30,7 @@ const listNames = (ids) => {
   const mine = ids.includes(S.you);
   return listed([...(mine ? ['you'] : []), ...ids.filter((i) => i !== S.you).map((i) => esc(nameOf(i)))]);
 };
+const runner = () => (S.host ? esc(nameOf(S.host)) : 'the big screen'); // whoever deals the cards
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const btn = (text, act, { cls = '', data = '', off = false } = {}) =>
@@ -35,7 +40,8 @@ let toastTimer;
 function toast(text) {
   toastBox.textContent = text;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (toastBox.textContent = ''), 3200);
+  toastBox.classList.add('on');
+  toastTimer = setTimeout(() => toastBox.classList.remove('on'), 3200);
 }
 
 // Patch the page in place, so a tap isn't lost when someone else's move
@@ -84,17 +90,18 @@ function person(id, { tag = 'li', cls = '', note = '', mark = '', attrs = '' } =
 // How the windows someone guarded turned out, e.g. "window 1 held, window 2 broken".
 const record = (id) => S.game.windows.map((l, i) => (l.result && l.party.includes(id) ? `window ${i + 1} ${l.result}` : '')).filter(Boolean).join(', ');
 
+// If the game is stuck on someone whose phone has gone, whoever runs the room can let a bot play for them.
+function standIns(ids) {
+  const lost = ids.filter((i) => {
+    const p = S.players.find((x) => x.id === i);
+    return i !== S.you && p && !p.online && !p.stand;
+  });
+  return S.control ? lost.map((i) => btn(`Let a bot play for ${esc(nameOf(i))}`, 'standIn', { cls: 'line', data: `data-id="${i}"` })).join('') : '';
+}
 function waitingFor(ids, doing) {
   const others = ids.filter((i) => i !== S.you);
-  const lost = others.filter((i) => {
-    const p = S.players.find((x) => x.id === i);
-    return p && !p.online && !p.stand;
-  });
   const line = others.length ? `<p class="wait">Waiting for ${listNames(others)} ${doing}.</p>` : '';
-  const help = S.host === S.you
-    ? lost.map((i) => btn(`Let a bot play for ${esc(nameOf(i))}`, 'standIn', { cls: 'line', data: `data-id="${i}"` })).join('')
-    : '';
-  return line + help;
+  return line + standIns(ids);
 }
 
 function omenNote(l) {
@@ -146,7 +153,7 @@ const holdButton = () => `<button class="btn hold ${ui.seen ? 'line' : ''}" data
 function home() {
   const invited = !!linkCode;
   const back = net.saved;
-  return `<form class="act" data-key="home" autocomplete="off">
+  return `<form class="act" data-act data-key="home" autocomplete="off">
     <p class="lede">Five windows, a long night, and traitors in the chapel. For 5 to 10 people, each on their own phone.</p>
     ${back ? btn(`Go back to room ${esc(back.code)} as ${esc(back.name)}`, 'rejoin', { cls: 'other', data: 'type="button"' }) : ''}
     <div class="field"><label for="name">Your name</label><input id="name" maxlength="14" placeholder="What friends call you" enterkeyhint="done"></div>
@@ -156,9 +163,13 @@ function home() {
       : `<div class="joinrow"><div class="field"><label for="code">Room code</label><input id="code" class="code" maxlength="4" placeholder="ABCD" autocapitalize="characters" spellcheck="false" enterkeyhint="go"></div>
          ${btn('Join room', 'join', { data: 'type="submit"' })}</div>
          ${btn('Start a new room', 'create', { cls: 'line', data: 'type="button"' })}`}
-    <div class="links"><button type="button" class="quiet" data-do="rules">How to play</button><button type="button" class="quiet" data-do="films">Watch the endings</button></div>
+    ${roomy.matches ? `<div class="bigcard"><h2>Or make this the big screen</h2>
+      <p>Stand this iPad or laptop where everyone can see it. It shows the windows, the votes and whose turn it is, plays the music and runs the game. It never shows anyone’s card.</p>
+      ${btn(invited ? `Show room ${linkCode} on this screen` : 'Open the big screen', 'screen', { cls: 'other', data: 'type="button"' })}</div>` : ''}
   </form>`;
 }
+const roomy = matchMedia('(min-width: 48rem) and (min-height: 32rem)'); // an iPad or a laptop, not a phone
+roomy.addEventListener?.('change', () => render());
 
 const inviteUrl = () => `${lan ?? location.origin}/${S.code}`;
 let qrFor = '', qrSvg = '';
@@ -176,25 +187,29 @@ function qr(url) {
   return qrSvg;
 }
 
+const toggles = () => SETUP.map(([k, title, text]) => `<label class="toggle">${ROLES[k] || k === 'lantern' ? picture(k) : '<i class="none" aria-hidden="true">?</i>'}<b>${title}</b><span>${text}</span>
+    <input type="checkbox" role="switch" data-option="${k}" ${S.options[k] ? 'checked' : ''} ${S.control ? '' : 'disabled'}></label>`).join('');
+const handOver = () => (S.screensAsk && S.host === S.you
+  ? `<label class="toggle plain"><b>Let the big screen run the game</b><span>It can then deal the cards, change the roles and skip the wait, like you can.</span><input type="checkbox" role="switch" data-room="screensRun" ${S.screensRun ? 'checked' : ''}></label>` : '');
+
 function lobby() {
-  const host = S.host === S.you;
   const n = S.players.length;
   const people = S.players.map((p) => {
     const note = [p.id === S.host ? 'host' : '', p.bot ? 'bot' : '', p.online ? '' : 'lost connection'].filter(Boolean).join(', ');
     return `<li class="person"><span>${p.id === S.you ? `${esc(p.name)} (you)` : esc(p.name)}${note ? `<small>${note}</small>` : ''}</span>
-      ${host && p.id !== S.you ? `<button class="x" data-do="remove" data-id="${p.id}" aria-label="Remove ${esc(p.name)}">✕</button>` : ''}</li>`;
+      ${S.control && p.id !== S.you ? `<button class="x" data-do="remove" data-id="${p.id}" aria-label="Remove ${esc(p.name)}">✕</button>` : ''}</li>`;
   }).join('');
-  const toggles = SETUP.map(([k, title, text]) => `<label class="toggle">${ROLES[k] || k === 'lantern' ? picture(k) : '<i class="none" aria-hidden="true">?</i>'}<b>${title}</b><span>${text}</span>
-    <input type="checkbox" role="switch" data-option="${k}" ${S.options[k] ? 'checked' : ''} ${host ? '' : 'disabled'}></label>`).join('');
-  return `<section class="act" data-key="lobby">
+  return `<section class="act" data-act data-key="lobby">
     <div class="invite"><div class="qr">${qr(inviteUrl())}</div>
-      <div><p>Scan this, or enter the room code</p><p class="big">${S.code}</p><button class="quiet" data-do="invite">Share the link</button></div></div>
+      <div><p>Scan this, or enter the room code</p><p class="big">${S.code}</p></div></div>
+    <p class="wait">${S.screens ? 'The big screen is on, and plays the sound for the table.' : 'Got an iPad or laptop? Open this link on it to use it as the big screen.'}</p>
+    ${handOver()}
     <h2>${plural(n, 'player')}${S.thorns ? `, ${plural(S.thorns, 'Thorn')}` : ''}</h2>
     <ul class="people">${people}</ul>
-    ${host && n < S.limits.max ? btn('Add a bot', 'addBot', { cls: 'line' }) : ''}
-    <fieldset class="setup"><legend>Extra roles and rules</legend>${toggles}</fieldset>
+    ${S.control && n < S.limits.max ? btn('Add a bot', 'addBot', { cls: 'line' }) : ''}
+    <fieldset class="setup"><legend>Extra roles and rules</legend>${toggles()}</fieldset>
     <div class="foot">${S.problem ? `<p class="wait">${S.problem}</p>` : ''}
-      ${host ? btn('Deal the cards', 'start', { off: !!S.problem }) : S.problem ? '' : `<p class="wait">Waiting for ${esc(nameOf(S.host))} to deal the cards.</p>`}</div>
+      ${S.control ? btn('Deal the cards', 'start', { off: !!S.problem }) : S.problem ? '' : `<p class="wait">Waiting for ${runner()} to deal the cards.</p>`}</div>
   </section>`;
 }
 
@@ -266,7 +281,7 @@ const screens = {
   nightResult(g, l) {
     const held = l.result === 'held';
     const blows = l.breaks === 0 ? 'Nobody struck it.' : l.breaks === 1 ? 'One person struck it.' : `${l.breaks} people struck it.`;
-    return `<div class="fx" data-keep data-window="${g.window + 1}" data-result="${l.result}" aria-hidden="true"></div>
+    return `<div class="fx" data-keep data-window="${g.window + 1}" data-result="${l.result}" aria-hidden="true"><img src="/art/window-${g.window + 1}.webp" alt=""></div>
       ${ui.reveal !== ui.key ? '<h2 class="verdict">&nbsp;</h2><p>&nbsp;</p>' : `<h2 class="verdict late ${held ? 'good' : 'bad'}">${held ? `Window ${g.window + 1} holds` : `Window ${g.window + 1} is broken`}</h2>
       <p class="late">${blows}${held && l.breaks ? ' That wasn’t enough to break it.' : ''} ${l.party.includes(S.you) ? 'You were on guard with' : 'On guard:'} ${listNames(l.party.filter((i) => i !== S.you))}.</p>`}`;
   },
@@ -325,13 +340,12 @@ const screens = {
       const r = ROLES[g.roles[id]];
       return `<li>${picture(g.roles[id])}<div><b>${named(id)}</b><span class="${r.side}">${r.name}</span></div></li>`;
     }).join('');
-    const host = S.host === S.you;
     return `<h2 class="verdict ${g.winner === 'vigil' ? 'good' : 'bad'}">${ENDINGS[g.reason].title}</h2><p>${why(g)}</p>
       <ul class="cast">${cast}</ul>
       ${btn('Watch the ending again', 'replay', { cls: 'line' })}
-      <div class="foot">${host
+      <div class="foot">${S.control
         ? `${S.problem ? `<p class="wait">${S.problem}</p>` : ''}${btn('Play again', 'start', { off: !!S.problem })}${btn('Change players or roles', 'lobby', { cls: 'line' })}`
-        : `<p class="wait">Waiting for ${esc(nameOf(S.host))} to start another game.</p>`}</div>`;
+        : `<p class="wait">Waiting for ${runner()} to start another game.</p>`}</div>`;
   },
 };
 
@@ -365,96 +379,170 @@ function log() {
 
 const sheets = {
   sound: () => ['Sound', `
-    <label class="toggle plain"><b>Music on this phone</b><span>A different piece for each part of the game.</span><input type="checkbox" role="switch" data-sound="music" ${sound.music ? 'checked' : ''}></label>
-    <label class="toggle plain"><b>Sound effects on this phone</b><span>Glass, bells, wind and footsteps.</span><input type="checkbox" role="switch" data-sound="effects" ${sound.effects ? 'checked' : ''}></label>
-    ${S && S.host === S.you ? `<label class="toggle plain"><b>Play on everyone’s phone</b><span>Turn this on if you’re not in the same room. At one table, leave it off so your phone is the only speaker.</span><input type="checkbox" role="switch" data-sound="all" ${S.soundAll ? 'checked' : ''}></label>` : ''}
-    <p class="wait">${S && !S.soundAll && S.host !== S.you ? `${esc(nameOf(S.host))}’s phone is playing the sound for the table. ` : ''}Hear nothing? Check that the phone isn’t on silent.</p>`],
+    <label class="toggle plain"><b>Music on this ${S?.screen ? 'screen' : 'phone'}</b><span>A different piece for each part of the game.</span><input type="checkbox" role="switch" data-sound="music" ${sound.music ? 'checked' : ''}></label>
+    <label class="toggle plain"><b>Sound effects on this ${S?.screen ? 'screen' : 'phone'}</b><span>Glass, bells, wind and footsteps.</span><input type="checkbox" role="switch" data-sound="effects" ${sound.effects ? 'checked' : ''}></label>
+    ${S && S.control ? `<label class="toggle plain"><b>Play on everyone’s phone</b><span>Turn this on if you’re not in the same room. At one table, leave it off so ${S.screens ? 'the big screen' : 'one phone'} is the only speaker.</span><input type="checkbox" role="switch" data-sound="all" ${S.soundAll ? 'checked' : ''}></label>` : ''}
+    <p class="wait">${S && !S.soundAll && S.speaker && S.speaker !== S.you ? `${S.screens ? 'The big screen' : `${esc(nameOf(S.speaker))}’s phone`} is playing the sound for the table. ` : ''}Hear nothing? Check that this device isn’t on silent.</p>`],
   rules: () => ['How to play', `<div class="rules">${RULES}</div>`],
   log: () => ['What’s happened so far', log()],
   card: () => ['Your card', `<p>Make sure nobody can see your screen.</p>${casement(ui.open)}${holdButton()}`],
   room: () => [`Room ${S.code}`, S.game && S.game.phase !== 'end'
-    ? `<p>New people can join when this game ends.</p>${btn('Leave the room', 'leave', { cls: 'other' })}`
-    : `<div class="invite"><div class="qr">${qr(inviteUrl())}</div><p>Scan this to join, or enter the code at the same address.</p></div>${btn('Share the link', 'invite')}`],
+    ? `<p>New people can join when this game ends.</p>${handOver()}
+      <div class="stack">${S.control ? btn('End this game for everyone', 'stop', { cls: 'line' }) : ''}${btn('Leave the room', 'leave', { cls: 'other' })}</div>`
+    : `<div class="invite"><div class="qr">${qr(inviteUrl())}</div><p>Scan this to join, or open <b>${esc(inviteUrl().replace(/^https?:\/\//, '').replace(/\/\w+$/, ''))}</b> and enter ${S.code}.</p></div>${handOver()}<div class="stack">${btn('Share the link', 'invite')}${btn('Leave the room', 'leave', { cls: 'line' })}</div>`],
+  manage: () => {
+    const playing = S.game && S.game.phase !== 'end';
+    const people = S.players.map((p) => {
+      const lost = !p.online && !p.stand, note = [p.id === S.host ? 'host' : '', p.bot ? 'bot' : '', p.stand ? 'a bot is standing in' : lost ? 'lost connection' : ''].filter(Boolean).join(', ');
+      return `<li class="person"><span>${esc(p.name)}${note ? `<small>${note}</small>` : ''}</span>${!playing ? `<button class="x" data-do="remove" data-id="${p.id}" aria-label="Remove ${esc(p.name)}">✕</button>` : lost ? `<button class="mini" data-do="standIn" data-id="${p.id}">Let a bot play</button>` : ''}</li>`;
+    }).join('');
+    return ['Players and roles', `<ul class="people">${people}</ul>
+      ${!playing && S.players.length < S.limits.max ? btn('Add a bot', 'addBot', { cls: 'line' }) : ''}
+      ${playing ? '<p class="wait">Roles can be changed between games.</p>' : `<fieldset class="setup"><legend>Extra roles and rules</legend>${toggles()}</fieldset>`}
+      <div class="stack">${playing ? btn('End this game', 'stop', { cls: 'line' }) : ''}${btn('Turn off the big screen', 'leave', { cls: 'line' })}</div>`];
+  },
+  stop: () => ['End this game?', `<p>Everyone goes back to the waiting room, and nobody wins.</p><div class="stack">${btn('End the game', 'reallyStop', { cls: 'blow' })}</div>`],
   films: () => ['How a game can end', `<div class="films">${Object.entries(ENDINGS).map(([k, e]) => `<button data-do="film" data-reason="${k}"><img src="/art/${{ glazierSafe: 'rose', glazierFound: 'breaker', threeBroken: 'broken-3', noCandles: 'thorn' }[k]}.webp" alt=""><b>${e.name}</b><span>${e.title}. ${e.how}</span></button>`).join('')}</div>`],
-  leave: () => ['Leave this room?', `<p>${S.game && S.game.phase !== 'end' ? 'A bot will finish the game for you, and you won’t be able to come back to it.' : 'You can join again with the code.'}</p>${btn('Leave the room', 'reallyLeave', { cls: 'other' })}`],
+  leave: () => S.screen ? ['Turn off the big screen?', `<p>${S.host ? `${esc(nameOf(S.host))} can carry on running the game from their phone.` : 'If a game is running, the first player’s phone takes over.'}</p><div class="stack">${btn('Turn it off', 'reallyLeave', { cls: 'other' })}</div>`] : ['Leave this room?', `<p>${S.game && S.game.phase !== 'end' ? 'A bot will finish the game for you, and you won’t be able to come back to it.' : 'You can join again with the code.'}</p>${btn('Leave the room', 'reallyLeave', { cls: 'other' })}`],
   invite: () => ['Invite people', `<p>Send this link:</p><p class="names" style="user-select:all;overflow-wrap:anywhere">${esc(inviteUrl())}</p>`],
 };
 
 // -------------------------------------------------------------------- render
 
+const board = makeBoard({ esc, nameOf: (id) => nameOf(id), listed, plural, btn, picture, standIns, cap, omenNote, why });
+const place = () => inviteUrl().replace(/^https?:\/\//, '').replace(/\/\w+$/, '');
+const candles = ({ total, left }) => `<div class="candles" role="img" aria-label="${plural(left, 'candle')} left of ${total}">${Array.from({ length: total }, (_, i) => `<i class="candle ${i >= left ? 'spent' : ''}"></i>`).join('')}</div>`;
+
+// The dock sits under your thumb. Rules and Sound never move, so your hand can learn where they are.
+function renderDock() {
+  const g = S?.game, playing = !!g?.me && g.phase !== 'end', quiet = !(sound.music || sound.effects);
+  const key = (act, icon, label, { off = false, on = ui.sheet === act } = {}) => `<button class="key" data-do="${act}" ${off ? 'aria-disabled="true"' : ''} aria-expanded="${on}">${ICONS[icon]}<span>${label}</span></button>`;
+  const same = [key('rules', 'rules', 'Rules'), key('sound', quiet ? 'mute' : 'sound', 'Sound')];
+  let keys, main = '';
+  if (!S) keys = [key('films', 'endings', 'Endings'), ...same];
+  else if (S.screen) {
+    const full = document.fullscreenElement ?? document.webkitFullscreenElement;
+    keys = [S.control ? key('manage', 'people', 'Players') : key('leave', 'leave', 'Turn off'), ...same,
+      document.fullscreenEnabled || document.webkitFullscreenEnabled ? key('full', full ? 'small' : 'full', full ? 'Shrink' : 'Fill screen', { on: false }) : ''];
+    if (S.control) {
+      if (!g || g.phase === 'end') main = `${S.problem ? `<p class="wait">${S.problem}</p>` : ''}${g ? btn('Waiting room', 'lobby', { cls: 'line' }) : ''}${btn(g ? 'Play again' : 'Deal the cards', 'start', { off: !!S.problem })}`;
+      else if (/Result$/.test(g.phase)) main = btn('Skip the wait', 'skip', { cls: 'line', off: g.phase === 'nightResult' && ui.reveal !== ui.key });
+    } else main = `<p class="wait">${S.game ? '' : `Waiting for ${runner()} to deal the cards.`}</p>`;
+  } else if (!g || g.phase === 'end' || !g.me) keys = [key('leave', 'leave', 'Leave'), g?.me ? key('log', 'votes', 'Votes') : key('invite', 'invite', 'Invite', { on: ui.sheet === 'invite' }), ...same];
+  else keys = [key('card', 'card', 'My card', { off: g.phase === 'reveal' || (g.phase === 'lit' && g.lantern.holder === S.you) }), key('log', 'votes', 'Votes', { off: !playing || g.phase === 'reveal' }), ...same];
+  put(dock, `<div class="keys" data-key="keys">${keys.join('')}</div>${S?.screen ? `<div class="main" data-key="main">${main}</div>` : ''}`);
+}
+
+// Where something is inside the scrolling view, so a copy can fade out from the same spot.
+function spot(el) {
+  const a = el.getBoundingClientRect(), v = view.getBoundingClientRect();
+  return { top: a.top - v.top, left: a.left - v.left, width: a.width, height: a.height };
+}
+
 function render() {
-  const g = S?.game;
+  const g = S?.game, big = !!S?.screen;
   const key = !S ? 'home' : !g ? 'lobby' : `${g.phase}:${g.window}:${g.windows[g.window].proposals.length}`;
   const ended = key.startsWith('end') && ui.key !== key && /night|vote|strike/.test(ui.key);
-  if (S) { warm(); sound.hear(S.soundAll || S.host === S.you); }
-  if (key !== ui.key) {
+  if (S) { warm(); sound.hear(S.soundAll || S.speaker === S.you); }
+  if (ended && ui.veil !== 'down') {
+    // Let the lights go down before changing what is underneath, or it would give the ending away.
+    if (!ui.veil) { ui.veil = 'falling'; playEnding(g.reason, why(g)).then(() => { ui.veil = 'down'; render(); ui.veil = null; }); }
+    return;
+  }
+  const changed = key !== ui.key, first = ui.key === '', before = ui.key;
+  const old = changed && !first ? stage.querySelector('[data-act]') : null, box = old && spot(old), bare = scene.hidden;
+  if (changed) {
     if (!key.startsWith('end')) closeEnding();
-    const moved = ui.key !== '';
-    if (g?.phase === 'vote' && !calm()) prepare().catch(() => {}); // get the 3D ready while people vote
-    const wasLobby = ui.key === 'lobby' || ui.key === 'home' || ui.key.startsWith('end');
+    // Get the 3D ready while people gather, and each window while they vote on it.
+    if (!calm() && (key === 'lobby' || g?.phase === 'reveal' || g?.phase === 'vote')) setTimeout(() => prepare(g ? g.window + 1 : 0).catch(() => {}), 400);
+    const wasLobby = before === 'lobby' || before === 'home' || before.startsWith('end');
     ui.key = key;
     ui.picks = g?.phase === 'propose' && g.leader === S.you ? [...g.picks] : [];
     ui.strike = null;
     ui.light = null;
     ui.open = false;
     ui.salt = Math.floor(Math.random() * 1000);
-    toastBox.textContent = '';
+    toastBox.classList.remove('on');
     if ((g?.phase === 'reveal' && wasLobby) || g?.phase === 'lit') ui.seen = false;
-    if (ui.sheet && !['rules', 'log', 'films', 'sound'].includes(ui.sheet)) closeSheet();
-    scrollTo(0, 0);
+    // Other people's moves don't close what you're reading, unless it no longer applies or the game needs you.
+    const playing = !!g && g.phase !== 'end';
+    if ((ui.sheet === 'card' && (!g?.me || /reveal|end/.test(g.phase) || g.waiting.includes(S.you))) || (ui.sheet === 'stop' && !playing) || (ui.sheet === 'log' && !g)) closeSheet();
+    view.scrollTop = 0;
     nudge();
     mood();
-    mark(g, moved);
+    mark(g, !first);
   }
   document.body.classList.toggle('home', !S);
+  document.documentElement.classList.toggle('big', big);
 
-  const playing = g?.me && g.phase !== 'end';
-  put(bar, S ? `<button class="room" data-do="room" aria-label="Room ${S.code}: invite people or leave">${S.code}</button>
-    ${playing && g.phase !== 'reveal' ? '<button class="quiet" data-do="card">My card</button>' : ''}
-    ${g && g.phase !== 'reveal' ? '<button class="quiet" data-do="log">Votes</button>' : ''}
-    <button class="quiet" data-do="rules">Rules</button><button class="quiet icon" data-do="sound" aria-label="Sound">${sound.music || sound.effects ? '<svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.6L12.5 19V5L7.6 9.5Z"/><path class="w" d="M15.5 9a4 4 0 0 1 0 6M18 6.2a8 8 0 0 1 0 11.6"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.6L12.5 19V5L7.6 9.5Z"/><path class="w" d="m16 9.5 5 5m0-5-5 5"/></svg>'}</button>${playing ? '' : '<button class="quiet" data-do="leave">Leave</button>'}` : '');
-
-  scene.hidden = !!S && (!g || /reveal|end/.test(g.phase) || (g.phase === 'lit' && g.lantern.holder === S.you));
-  if (!S) put(scene, '<div class="great" data-key="great"><img src="/art/rose.webp" alt="" width="900" height="900"></div><h1>Thornglass</h1>');
   // Keep the row of windows from giving the result away before the glass does.
   const secret = g?.phase === 'nightResult' && ui.reveal !== key;
   const shown = g?.windows.map((l, i) => (secret && i === g.window ? { ...l, result: null } : l));
-  document.body.classList.toggle('red', !!shown && shown.filter((l) => l.result === 'broken').length === 2 && g.phase !== 'end' || g?.phase === 'strike');
+  const tally = (k) => shown.filter((x) => x.result === k).length;
+
+  if (!g) put(bar, big ? `<div class="when"><b>Thornglass</b></div>` : '');
+  else {
+    const chip = `<button class="chip" data-do="${big && S.control ? 'manage' : 'room'}" aria-label="Room ${S.code}: invite people or leave">${S.code}</button>`, c = g.phase === 'end' ? '' : candles(g.candles);
+    put(bar, chip + (big ? board.header(S, shown, c) : `<div class="when">${g.phase === 'reveal' ? `<b>${plural(g.seats.length, 'player')}</b><span>${plural(g.thorns, 'Thorn')} among you</span>`
+      : g.phase === 'end' ? `<b>Game over</b><span>${tally('held')} held, ${tally('broken')} broken</span>`
+      : `<b>Night ${g.window + 1} of 5</b><span>${tally('held')} held, ${tally('broken')} broken</span>`}</div>${c}`));
+  }
+  renderDock();
+
+  scene.hidden = !!S && (!g || g.phase === 'end' || (!big && (g.phase === 'reveal' || (g.phase === 'lit' && g.lantern.holder === S.you))));
+  if (!S) put(scene, '<div class="great" data-key="great"><img src="/art/rose.webp" alt="" width="900" height="900"></div><h1>Thornglass</h1>');
+  document.body.classList.toggle('red', !!shown && tally('broken') === 2 && g.phase !== 'end' || g?.phase === 'strike');
   document.querySelectorAll('#light i').forEach((el, i) => (el.style.opacity = shown ? (shown[i].result === 'held' ? 1 : 0) : ''));
   if (g) {
-    const l = shown[g.window];
-    const tally = (k) => shown.filter((x) => x.result === k).length;
-    const { total, left } = g.candles;
-    put(scene, `<ol class="row" data-key="row">${shown.map((w, i) => {
+    put(scene, big ? board.windows(S, shown) : `<ol class="row" data-key="row">${shown.map((w, i) => {
       const state = w.result ?? (i === g.window ? 'now' : 'next');
-      return `<li data-state="${state}" aria-label="Window ${i + 1}: ${w.result ?? `a guard of ${w.size}`}"><div class="pane"><img class="whole" src="/art/window-${i + 1}.webp" alt=""><img class="gone" src="/art/broken-${i + 1}.webp" alt=""></div><span class="plaque">${w.size}</span></li>`;
-    }).join('')}</ol>
-    <div class="status"><div><b>Night ${g.window + 1} of 5</b><span>${tally('held')} held, ${tally('broken')} broken${l.needs === 2 && !l.result ? '. Takes two blows' : ''}</span></div>
-      <div class="candles" role="img" aria-label="${plural(left, 'candle')} left of ${total}">${Array.from({ length: total }, (_, i) => `<i class="candle ${i >= left ? 'spent' : ''}"></i>`).join('')}</div></div>`);
+      return `<li data-state="${state}" aria-label="Window ${i + 1}: ${w.result ?? `a guard of ${w.size}`}"><div class="pane"><img class="dim" src="/art/window-${i + 1}.webp" alt=""><img class="whole" src="/art/window-${i + 1}.webp" alt=""><img class="gone" src="/art/broken-${i + 1}.webp" alt=""></div><span class="plaque">${w.size}</span></li>`;
+    }).join('')}</ol>`);
   }
 
   if (!S) put(stage, home());
+  else if (big && !g) put(stage, board.lobby(S, { qr: qr(inviteUrl()), url: place(), toggles: toggles() }));
+  else if (big) put(stage, board.stage(S, key, shown));
   else if (!g) put(stage, lobby());
-  else if (!g.me) {
-    put(stage, `<section class="act" data-key="watch"><h2>You’re in for the next game</h2><p>The last one just ended. Waiting for ${esc(nameOf(S.host))} to deal the cards.</p></section>`);
-  } else {
-    put(stage, `<section class="act" data-key="${key}">${screens[g.phase](g, g.windows[g.window])}</section>`);
-    if (g.phase === 'nightResult' && ui.playing !== key) {
-      ui.playing = key;
-      const el = stage.querySelector('.fx'), { window: n, result } = el.dataset;
-      // The words wait for the glass: they appear when the film reaches that moment.
-      const tell = () => { if (ui.key === key && ui.reveal !== key) { ui.reveal = key; render(); } };
-      const still = () => { el.innerHTML = `<img src="/art/${result === 'held' ? 'window' : 'broken'}-${n}.webp" alt="">`; sound.play(result === 'held' ? 'held' : 'lost', { gain: 0.8 }); setTimeout(tell, 0); };
-      if (calm()) still();
-      else show(new Film(el, 'window', { window: Number(n), result }, { sound, onTitle: tell })).catch(still);
-      setTimeout(tell, 7000);
-    }
-    // Play the ending once, but not for someone who only just opened the page.
-    if (g.phase === 'end' && ended) playEnding(g.reason, why(g));
+  else if (!g.me) put(stage, `<section class="act" data-act data-key="watch"><h2>You’re in for the next game</h2><p>The last one just ended. Waiting for ${runner()} to deal the cards.</p></section>`);
+  else put(stage, `<section class="act" data-act data-key="${key}">${screens[g.phase](g, g.windows[g.window])}</section>`);
+
+  if (changed && !first) {
+    // The new screen follows the old one in. After a vote that failed, things go back a step instead.
+    const next = stage.querySelector('[data-act]'), way = (g?.phase === 'propose' && g.windows[g.window].proposals.length) || !g ? -1 : 1;
+    // A screen that showed a secret leaves at once.
+    const gone = old && !old.isConnected && !/^(reveal|lit|night:)/.test(before) ? old : null;
+    if (next && next !== old) trade(gone, box, next, ghosts, way);
+    if (bare && !scene.hidden) glide(scene, {}, { from: { y: -20, opacity: 0 }, ...FEEL.enter });
+  }
+
+  if (g?.phase === 'nightResult' && ui.playing !== key) {
+    ui.playing = key;
+    // The words wait for the glass: they appear when the film reaches that moment.
+    const tell = () => { if (ui.key === key && ui.reveal !== key) { ui.reveal = key; render(); if (big) glide(reel.querySelector('.words'), {}, { from: { y: 22, opacity: 0 }, ...FEEL.enter }); } };
+    const n = g.window + 1, { result } = g.windows[g.window];
+    if (big) { reel.innerHTML = `<div class="fx"><img src="/art/window-${n}.webp" alt=""></div><div class="words"></div>`; reel.hidden = false; glide(reel, {}, { from: { opacity: 0 }, ...FEEL.enter }); }
+    const el = (big ? reel : stage).querySelector('.fx');
+    const still = () => { el.innerHTML = `<img src="/art/${result === 'held' ? 'window' : 'broken'}-${n}.webp" alt="">`; sound.play(result === 'held' ? 'held' : 'lost', { gain: 0.8 }); setTimeout(tell, 0); };
+    if (calm()) still();
+    else show((ui.night = new Film(el, 'window', { window: n, result }, { sound, onTitle: tell }))).catch(still);
+    setTimeout(tell, 7000);
+  }
+  if (big && !reel.hidden) {
+    if (g?.phase !== 'nightResult') clearReel();
+    else if (ui.reveal === key) put(reel.querySelector('.words'), board.verdict(S));
   }
   renderSheet();
 }
 
+function clearReel() {
+  if (reel.leaving) return;
+  reel.leaving = true;
+  const film = ui.night;
+  glide(reel, { opacity: 0 }, FEEL.leave).then(() => { film?.stop(); reel.hidden = true; reel.leaving = false; reel.replaceChildren(); reel.style.opacity = ''; });
+}
+
+// Fades to black, then plays. Resolves when it is dark.
 function playEnding(reason, text) {
   const e = ENDINGS[reason], g = S?.game;
   ui.film?.stop();
@@ -465,10 +553,11 @@ function playEnding(reason, text) {
   title.textContent = e.title;
   ending.querySelector('p').innerHTML = text;
   button.textContent = 'Skip';
-  if (!ending.open) ending.showModal();
-  const el = ending.querySelector('.screen');
+  const el = ending.querySelector('.screen'), fresh = !ending.open;
   el.replaceChildren();
   el.style.backgroundImage = '';
+  if (fresh) ending.showModal();
+  const veil = glide(ending, {}, { ...(fresh && { from: { opacity: 0 } }), ...FEEL.veil });
   sound.scene(null);
   const options = { thorns: g?.thorns ?? 3 };
   const broken = g?.windows.map((w, i) => (w.result === 'broken' ? i + 1 : 0)).filter(Boolean) ?? [];
@@ -481,31 +570,43 @@ function playEnding(reason, text) {
     el.style.backgroundImage = `url(/3d/end-${reason}.webp)`;
     caption.classList.add('on'); done(); sound.begin(reason);
   };
-  if (calm()) return still();
-  const film = (ui.film = new Film(el, reason, options, { onTitle: () => caption.classList.add('on'), onEnd: done, sound }));
-  setTimeout(() => { if (ui.job === job) caption.classList.add('on'); }, 13000); // on a very slow phone, don't leave people guessing
-  show(film).catch((e) => { console.info('Showing a still instead:', e.message); still(); });
+  if (calm()) still();
+  else {
+    const film = (ui.film = new Film(el, reason, options, { onTitle: () => caption.classList.add('on'), onEnd: done, sound }));
+    setTimeout(() => { if (ui.job === job) caption.classList.add('on'); }, 13000); // on a very slow phone, don't leave people guessing
+    show(film).catch((e) => { console.info('Showing a still instead:', e.message); still(); });
+  }
+  return veil;
 }
-const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 async function show(film) {
   await film.build();
   if (!film.stopped) film.start();
 }
+// The film keeps playing while it fades, and stops once nobody can see it.
 function closeEnding() {
-  ui.film?.stop();
+  if (!ending.open || ui.job === null) return;
+  const film = ui.film;
   ui.film = null;
   ui.job = null;
   sound.end();
-  if (ending.open) ending.close();
-  mood();
+  const next = stage.querySelector('[data-act]');
+  if (next && ui.key.startsWith('end')) glide(next, {}, { from: { y: 30, opacity: 0 }, delay: 120, ...FEEL.enter });
+  glide(ending, { opacity: 0 }, FEEL.enter).then((there) => {
+    film?.stop();
+    if (!there || ui.job) return; // another ending has already begun
+    ending.close();
+    ending.style.opacity = '';
+    mood();
+  });
 }
+ending.addEventListener('cancel', (e) => { e.preventDefault(); closeEnding(); });
 ending.addEventListener('close', () => { ui.film?.stop(); ui.film = null; ui.job = null; sound.end(); mood(); });
 
 // Which music suits this moment.
 function mood() {
   const g = S?.game;
   if (ending.open) return;
-  sound.scene(!S ? null : !g || !g.me ? 'vespers' : { reveal: 'shutters', propose: 'council', vote: 'ballot', voteResult: 'council', night: 'watch', nightResult: null, lantern: 'watch', lit: 'watch', strike: 'lastblow', end: 'vespers' }[g.phase]);
+  sound.scene(!S ? null : !g || (!g.me && !S.screen) ? 'vespers' : { reveal: 'shutters', propose: 'council', vote: 'ballot', voteResult: 'council', night: 'watch', nightResult: null, lantern: 'watch', lit: 'watch', strike: 'lastblow', end: 'vespers' }[g.phase]);
 }
 // The sound that marks a change everyone can see.
 function mark(g, last) {
@@ -534,27 +635,23 @@ function warm() {
 function renderSheet() {
   if (!ui.sheet) return;
   const [title, body] = sheets[ui.sheet]();
-  put(sheet, `<div class="act" data-key="${ui.sheet}"><h2 id="sheet-title">${title}</h2>${body}${btn('Close', 'close', { cls: 'line' })}</div>`);
+  put(popup.body, `<div class="grip" data-key="grip"><h2 id="sheet-title">${title}</h2></div><div class="inner" data-key="${ui.sheet}">${body}</div><div class="end" data-key="end">${btn('Close', 'close', { cls: 'line' })}</div>`);
 }
 function openSheet(name) {
+  const swap = popup.up, tall = popup.panel.offsetHeight, was = ui.sheet, wide = matchMedia('(min-width: 48rem)').matches;
+  if (swap && was === name) return;
   ui.sheet = name;
   ui.open = false;
   renderSheet();
-  if (!sheet.open) sheet.showModal();
-  sheet.scrollTop = 0;
+  renderDock();
+  popup.show();
+  popup.body.querySelector('.inner').scrollTop = 0;
+  if (!swap) return;
+  // One pop-up turning into another: the panel grows or shrinks into place, and its contents fade over.
+  if (!wide) glide(popup.panel, {}, { from: { y: now(popup.panel).y + popup.panel.offsetHeight - tall }, ...FEEL.sheet });
+  glide(popup.body.querySelector('.inner'), {}, { from: { opacity: 0 }, ...FEEL.enter });
 }
-function closeSheet() {
-  ui.sheet = null;
-  ui.open = false;
-  if (sheet.open) sheet.close();
-}
-sheet.addEventListener('close', () => {
-  ui.sheet = null;
-  ui.open = false;
-});
-sheet.addEventListener('click', (e) => {
-  if (e.target === sheet) closeSheet();
-});
+const closeSheet = () => popup.hide();
 
 // A short buzz when the game needs something from you.
 function nudge() {
@@ -601,7 +698,10 @@ const actions = {
   rules: () => openSheet('rules'),
   card: () => openSheet('card'),
   log: () => openSheet('log'),
-  films: () => openSheet('films'),
+  films: () => {
+    openSheet('films');
+    if (!calm()) prepare().catch(() => {});
+  },
   film: ({ reason }) => playEnding(reason, ENDINGS[reason].how),
   replay: () => playEnding(S.game.reason, why(S.game)),
   endingDone: closeEnding,
@@ -610,6 +710,18 @@ const actions = {
   close: closeSheet,
   reallyLeave: () => act({ type: 'leave' }),
   invite: share,
+  screen: () => net.send(linkCode ? { t: 'screen', code: linkCode } : { t: 'screen' }) || toast('Can’t reach the server yet. Try again in a moment.'),
+  manage: () => openSheet('manage'),
+  skip: () => act({ type: 'skip' }),
+  stop: () => openSheet('stop'),
+  reallyStop: () => {
+    closeSheet();
+    act({ type: 'stop' });
+  },
+  full: () => {
+    const root = document.documentElement, on = document.fullscreenElement ?? document.webkitFullscreenElement;
+    try { (on ? (document.exitFullscreen ?? document.webkitExitFullscreen).call(document) : (root.requestFullscreen ?? root.webkitRequestFullscreen).call(root))?.catch?.(() => {}); } catch { /* not allowed here */ }
+  },
   addBot: () => act({ type: 'addBot' }),
   remove: (d) => act({ type: 'remove', id: d.id }),
   standIn: (d) => act({ type: 'standIn', id: d.id }),
@@ -648,6 +760,7 @@ document.addEventListener('click', (e) => {
   sound.play(el.dataset.do === 'vote' ? 'seal' : 'tap');
   actions[el.dataset.do](el.dataset);
 });
+for (const type of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(type, () => renderDock());
 document.addEventListener('submit', (e) => {
   e.preventDefault();
   enter(linkCode || $('#code')?.value ? 'join' : 'create');
@@ -655,6 +768,8 @@ document.addEventListener('submit', (e) => {
 document.addEventListener('change', (e) => {
   const k = e.target.dataset?.option;
   if (k) act({ type: 'options', options: { [k]: e.target.checked } });
+  const o = e.target.dataset?.room;
+  if (o) act({ type: o, on: e.target.checked });
   const s = e.target.dataset?.sound;
   if (s === 'all') act({ type: 'soundAll', on: e.target.checked });
   else if (s) { sound.set(s, e.target.checked); render(); }
@@ -690,7 +805,7 @@ document.addEventListener('keyup', (e) => (e.key === ' ' || e.key === 'Enter') &
 // Keep the screen awake during a game, where the browser allows it.
 let lock = null;
 async function stayAwake() {
-  if (!S?.game || lock || document.hidden) return;
+  if (!(S?.game || S?.screen) || lock || document.hidden) return;
   try {
     lock = await navigator.wakeLock?.request('screen');
     lock?.addEventListener('release', () => (lock = null));

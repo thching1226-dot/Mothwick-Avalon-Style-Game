@@ -496,7 +496,7 @@ export class Shape {
 
 const images = new Map();
 const image = (url) => {
-  if (!images.has(url)) images.set(url, new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => { images.delete(url); no(new Error(`Missing picture: ${url}`)); }; i.src = url; }));
+  if (!images.has(url)) images.set(url, new Promise((ok, no) => { const i = new Image(); i.onload = () => (i.decode?.() ?? Promise.resolve()).catch(() => {}).then(() => ok(i)); i.onerror = () => { images.delete(url); no(new Error(`Missing picture: ${url}`)); }; i.src = url; }));
   return images.get(url);
 };
 const jsons = new Map();
@@ -512,7 +512,7 @@ export class Renderer {
     gl.getExtension('OES_texture_float_linear');
     this.aniso = gl.getExtension('EXT_texture_filter_anisotropic');
     this.steps = steps;
-    this.programs = {}; this.textures = new Map(); this.targets = {};
+    this.programs = {}; this.pending = {}; this.textures = new Map(); this.targets = {};
     this.empty = gl.createVertexArray();
     this.lost = false;
     this.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; });
@@ -522,8 +522,17 @@ export class Renderer {
     this.scale = 1;
   }
 
-  program(name) {
-    if (this.programs[name]) return this.programs[name];
+  // Compile a list of programs side by side, without ever standing still to wait for one.
+  async warm(names) {
+    const gl = this.gl, side = gl.getExtension('KHR_parallel_shader_compile'), pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+    for (const n of names) if (!this.programs[n] && !this.pending[n]) { this.pending[n] = this.compile(n); await pause(0); }
+    for (const n of names) {
+      while (side && this.pending[n] && !gl.getProgramParameter(this.pending[n].p, side.COMPLETION_STATUS_KHR)) await pause(12);
+      this.program(n);
+      await pause(4);
+    }
+  }
+  compile(name) {
     const gl = this.gl, p = gl.createProgram(), sh = [];
     PROGRAMS[name].forEach((src, i) => {
       const s = gl.createShader(i ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER);
@@ -531,6 +540,12 @@ export class Renderer {
       gl.compileShader(s); gl.attachShader(p, s); sh.push(s);
     });
     gl.linkProgram(p);
+    return { p, sh };
+  }
+  program(name) {
+    if (this.programs[name]) return this.programs[name];
+    const gl = this.gl, { p, sh } = this.pending[name] ?? this.compile(name);
+    delete this.pending[name];
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(`${name}: ${sh.map((s) => gl.getShaderInfoLog(s)).join('\n')} ${gl.getProgramInfoLog(p)}`);
     const u = {};
     for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) { const a = gl.getActiveUniform(p, i), n = a.name.replace('[0]', ''); u[n] = { at: gl.getUniformLocation(p, a.name), type: a.type, size: a.size }; }

@@ -98,7 +98,7 @@ export function start({ port = 3000, timing = TIMING } = {}) {
     const sit = (next) => {
       if (seat && seat.player !== next.player) seat.room.disconnect(seat.player, socket);
       seat = next;
-      socket.send({ t: 'seat', code: seat.room.code, token: seat.player.token, name: seat.player.name });
+      socket.send({ t: 'seat', code: seat.room.code, token: seat.player.token, name: seat.player.name, screen: !!seat.player.screen });
       seat.room.connect(seat.player, socket);
     };
 
@@ -117,11 +117,12 @@ export function start({ port = 3000, timing = TIMING } = {}) {
       try {
         if (m.t === 'ping') return socket.send({ t: 'pong' });
         if (m.t === 'create') return sit(rooms.create(m.name));
+        if (m.t === 'screen') return sit(rooms.screen(m.code));
         if (m.t === 'join') return sit(rooms.join(m.code, m.name));
         if (m.t === 'resume') return sit(rooms.resume(m.code, m.token));
         if (m.t === 'act') {
           // The seat may have been taken away since this phone last looked.
-          if (!seat || !seat.room.players.includes(seat.player) || !seat.player.token) {
+          if (!seat || !seat.room.has(seat.player) || !seat.player.token) {
             return socket.send({ t: 'gone', reason: 'You are no longer in that room.' });
           }
           return seat.room.handle(seat.player, m.a);

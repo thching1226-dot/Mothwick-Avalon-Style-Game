@@ -51,7 +51,7 @@ export class Net {
       if (this.ws !== ws) return;
       this.heard = Date.now();
       const m = JSON.parse(e.data);
-      if (m.t === 'seat') this.keep({ code: m.code, token: m.token, name: m.name });
+      if (m.t === 'seat') this.keep({ code: m.code, token: m.token, name: m.name, ...(m.screen && { screen: true }) });
       if (m.t === 'gone' || m.code === 'no-room') this.forget();
       this.on[m.t]?.(m);
     };
@@ -99,7 +99,7 @@ export class Net {
     this.seat = seat;
     this.saved = null;
     write(tab, seat);
-    write(phone, seat);
+    if (!seat.screen) write(phone, seat); // a big screen isn't somebody's seat to come back to
   }
 
   forget() {

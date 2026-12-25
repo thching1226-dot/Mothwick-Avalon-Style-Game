@@ -11,6 +11,7 @@ import { chooseMove } from './bots.js';
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // no I or O, they read as 1 and 0
 const BOT_NAMES = ['Aldric', 'Isolde', 'Bertram', 'Rowena', 'Osric', 'Maud', 'Godwin', 'Edith', 'Wilfred'];
 const MAX_ROOMS = 500;
+const MAX_SCREENS = 4;
 const rng = () => randomInt(2 ** 32) / 2 ** 32;
 
 export const TIMING = {
@@ -36,15 +37,26 @@ export class Rooms {
     this.timing = timing;
   }
 
-  create(name) {
+  open() {
     if (this.rooms.size >= MAX_ROOMS) throw oops('The server is full right now. Try again in a few minutes.');
-    const clean = cleanName(name);
     let code;
     do code = Array.from({ length: 4 }, () => LETTERS[randomInt(LETTERS.length)]).join('');
     while (this.rooms.has(code));
     const room = new Room(code, this);
     this.rooms.set(code, room);
+    return room;
+  }
+
+  create(name) {
+    const clean = cleanName(name);
+    const room = this.open();
     return { room, player: room.addPlayer(clean) };
+  }
+
+  // A big screen either opens a room of its own, which it then runs, or shows one that a phone opened.
+  screen(code) {
+    const room = code ? this.get(code) : this.open();
+    return { room, player: room.addScreen(!code) };
   }
 
   get(code) {
@@ -60,7 +72,7 @@ export class Rooms {
 
   resume(code, token) {
     const room = this.get(code);
-    const player = room.players.find((p) => p.token && p.token === token);
+    const player = [...room.players, ...room.screens].find((p) => p.token && p.token === token);
     if (!player) throw oops('That seat is gone.', 'no-room');
     return { room, player };
   }
@@ -71,6 +83,8 @@ export class Room {
     this.code = code;
     this.rooms = rooms;
     this.players = [];
+    this.screens = []; // iPads and laptops showing the game to the table: no seat, no card
+    this.screensRun = false; // may a screen that joined later run the room? The host decides
     this.hostId = null;
     this.options = { ...DEFAULT_OPTIONS };
     this.soundAll = false; // only the host's phone plays, unless they say otherwise
@@ -87,8 +101,25 @@ export class Room {
       name, bot, stand: false, sockets: new Set(),
     };
     this.players.push(player);
-    if (!bot && !this.hostId) this.hostId = player.id;
+    if (!bot && !this.hostId && !this.screens.some((s) => s.trusted && s.sockets.size)) this.hostId = player.id;
     return player;
+  }
+
+  addScreen(trusted) {
+    this.screens = this.screens.filter((s) => s.sockets.size || s.trusted);
+    if (this.screens.length >= MAX_SCREENS) throw oops(`A room can have ${MAX_SCREENS} big screens at most.`);
+    const screen = { id: `s${this.nextId++}`, token: randomBytes(18).toString('base64url'), name: 'The big screen', screen: true, trusted, sockets: new Set() };
+    this.screens.push(screen);
+    return screen;
+  }
+
+  has(who) {
+    return this.players.includes(who) || this.screens.includes(who);
+  }
+
+  // Who may deal the cards, change the roles and so on.
+  controls(who) {
+    return who.screen ? who.trusted || this.screensRun : who.id === this.hostId;
   }
 
   join(name) {
@@ -106,22 +137,29 @@ export class Room {
     return !!this.game && this.game.phase !== 'end';
   }
 
-  connect(player, socket) {
-    player.sockets.add(socket);
-    player.stand = false; // back in their own seat
-    this.clear(`host`);
+  connect(who, socket) {
+    who.sockets.add(socket);
+    if (!who.screen) who.stand = false; // back in their own seat
     this.clear('empty');
+    this.mind();
     this.sync();
   }
 
-  disconnect(player, socket) {
-    player.sockets.delete(socket);
-    if (player.sockets.size) return;
-    if (player.id === this.hostId) this.later('host', this.rooms.timing.hostGrace, () => this.passHost());
-    if (!this.players.some((p) => p.sockets.size)) {
+  disconnect(who, socket) {
+    who.sockets.delete(socket);
+    if (who.sockets.size) return;
+    if (![...this.players, ...this.screens].some((p) => p.sockets.size)) {
       this.later('empty', this.rooms.timing.emptyRoom, () => this.close());
     }
+    this.mind();
     this.sync();
+  }
+
+  // Someone who is here has to be able to run the room. If nobody can, it passes on after a while.
+  mind() {
+    const led = [...this.players, ...this.screens].some((p) => p.sockets.size && this.controls(p));
+    if (led) this.clear('host');
+    else if (!this.timers.has('host')) this.later('host', this.rooms.timing.hostGrace, () => this.passHost());
   }
 
   passHost() {
@@ -131,19 +169,26 @@ export class Room {
   }
 
   leave(player) {
-    for (const s of player.sockets) s.send({ t: 'gone', reason: 'You left the room.' });
+    for (const s of player.sockets) s.send({ t: 'gone', reason: player.screen ? 'This screen has left the room.' : 'You left the room.' });
     player.sockets.clear();
+    if (player.screen) {
+      this.screens = this.screens.filter((s) => s !== player);
+      if (!this.players.some((p) => !p.bot && p.token) && !this.screens.length) return this.close();
+      if (![...this.players, ...this.screens].some((p) => p.sockets.size && this.controls(p))) return this.passHost();
+      return this.sync();
+    }
     if (this.playing) {
       player.token = null;
       player.stand = true; // a bot finishes the game for them
     } else {
       this.remove(player);
     }
-    if (!this.players.some((p) => !p.bot && p.token)) return this.close();
+    if (!this.players.some((p) => !p.bot && p.token) && !this.screens.some((s) => s.sockets.size)) return this.close();
     if (player.id === this.hostId) {
       const next = this.players.find((p) => p.token && p.sockets.size) ?? this.players.find((p) => p.token);
-      this.hostId = next.id;
+      this.hostId = next?.id ?? null;
     }
+    this.mind();
     this.sync();
   }
 
@@ -153,7 +198,7 @@ export class Room {
 
   close() {
     for (const key of [...this.timers.keys()]) this.clear(key);
-    for (const p of this.players) for (const s of p.sockets) s.send({ t: 'gone', reason: 'This room has closed.' });
+    for (const p of [...this.players, ...this.screens]) for (const s of p.sockets) s.send({ t: 'gone', reason: 'This room has closed.' });
     this.rooms.rooms.delete(this.code);
   }
 
@@ -172,12 +217,11 @@ export class Room {
     this.timers.delete(key);
   }
 
-  // Every message from a phone that isn't about joining ends up here.
+  // Every message from a phone or a big screen that isn't about joining ends up here.
   handle(player, a) {
     if (!a || typeof a.type !== 'string') throw oops('Unknown move.');
-    const host = player.id === this.hostId;
     const hostOnly = () => {
-      if (!host) throw oops('Only the host can do that.');
+      if (!this.controls(player)) throw oops('Only the host can do that.');
     };
     const lobbyOnly = () => {
       if (this.playing) throw oops('Wait until this game ends.');
@@ -200,6 +244,27 @@ export class Room {
       case 'soundAll':
         hostOnly();
         this.soundAll = a.on === true;
+        break;
+      case 'screensRun':
+        if (player.id !== this.hostId) throw oops('Only the host can do that.');
+        this.screensRun = a.on === true;
+        this.mind();
+        break;
+      case 'skip': {
+        // Everyone has seen the result: don't make them wait for the clock.
+        hostOnly();
+        if (!this.game || !/^(vote|night)Result$/.test(this.game.phase)) throw oops('There is nothing to skip right now.');
+        for (const key of [...this.timers.keys()]) if (key.startsWith('advance:')) this.clear(key);
+        advance(this.game);
+        break;
+      }
+      case 'stop':
+        hostOnly();
+        if (!this.playing) throw oops('There is no game running.');
+        for (const key of [...this.timers.keys()]) if (/^(advance|bot):/.test(key)) this.clear(key);
+        this.game = null;
+        this.players = this.players.filter((p) => p.bot || p.token);
+        this.players.forEach((p) => (p.stand = false));
         break;
       case 'addBot': {
         hostOnly();
@@ -251,7 +316,7 @@ export class Room {
 
   // Send everyone their own view, then line up whatever happens next.
   sync() {
-    for (const p of this.players) {
+    for (const p of [...this.players, ...this.screens]) {
       if (!p.sockets.size) continue;
       const message = { t: 'state', s: this.stateFor(p) };
       for (const s of p.sockets) s.send(message);
@@ -264,6 +329,13 @@ export class Room {
       code: this.code,
       you: player.id,
       host: this.hostId,
+      screen: !!player.screen,
+      control: this.controls(player),
+      screens: this.screens.filter((s) => s.sockets.size).length,
+      screensRun: this.screensRun,
+      screensAsk: this.screens.some((s) => s.sockets.size && !s.trusted),
+      // One device plays the sound for the table: a big screen if there is one, or else the host's phone.
+      speaker: this.screens.find((s) => s.sockets.size)?.id ?? this.hostId,
       options: this.options,
       soundAll: this.soundAll,
       problem: setupProblem(this.players.length, this.options),
