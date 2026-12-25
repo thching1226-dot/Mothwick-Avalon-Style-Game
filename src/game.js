@@ -1,4 +1,4 @@
-// Thornwick rules. No networking and no timers in here: the server feeds in
+// Thornglass rules. No networking and no timers in here: the server feeds in
 // actions, and viewFor() returns only what one player is allowed to know.
 
 export const MIN_PLAYERS = 5;
