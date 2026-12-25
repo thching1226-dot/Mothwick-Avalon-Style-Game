@@ -169,7 +169,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   try {
     const { port } = await start({ port: Number(process.env.PORT) || 3000 });
     const lan = lanAddress();
-    console.log('\n  Thornwick is running.\n');
+    console.log('\n  Thornglass is running.\n');
     console.log(`  On this computer:       http://localhost:${port}`);
     if (lan) console.log(`  Phones on this Wi-Fi:   http://${lan}:${port}`);
     console.log('\n  Press Ctrl+C to stop.\n');
