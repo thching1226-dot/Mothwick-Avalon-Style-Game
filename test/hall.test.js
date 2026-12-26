@@ -219,3 +219,23 @@ test('people who were here before you opened the page are already seated, and no
   const L = room(6, 'LATE'), late = stage(); L.players.forEach((p) => { p.came = 500; }); L.game = { phase: 'propose', seats: L.players.map((p) => p.id), leader: 'p0', window: 0, windows: Array.from({ length: 5 }, () => ({ result: null, party: [], proposals: [], size: 3 })), candles: { total: 5, left: 5 }, picks: [], waiting: [], lantern: null }; late.show(L);
   assert.ok([...late.people.values()].every((p) => !p.arrival));
 });
+
+test('every sculpture has lighter versions, made from the same corners, that keep the whole face', () => {
+  const far = JSON.parse(read('3d/hall-lod.json')), data = read('3d/hall-lod.bin'), index = new Uint16Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)); assert.equal(far.of, meta.made, 'they go with these sculptures and no others'); assert.deepEqual(Object.keys(far.meshes), Object.keys(meta.meshes)); assert.ok(data.byteLength < 3.6e6);
+  let full = 0, light = 0;
+  for (const [name, levels] of Object.entries(far.meshes)) {
+    const m = meta.meshes[name]; let count = m.count, last = 0;
+    for (const [n, at, stray] of levels.filter(Boolean)) { assert.ok(n % 3 === 0 && n > 0 && n < count && stray >= last - 1e-4 && stray <= far.strays.at(-1) * 1.01, `${name} gets lighter step by step`); count = n; last = stray; let top = 0; for (let i = at; i < at + n; i++) top = Math.max(top, index[i]); assert.ok(at + n <= index.length && top < m.verts, `${name} uses only its own corners`); }
+    full += m.count; light += count; if (/^p\d$/.test(name)) assert.ok(count > 3 * 4000, `${name} keeps a face to look at`);
+  }
+  assert.ok(light < full * 0.2, 'far off, the hall is a fifth of the work');
+});
+
+test('a slow device gets a smaller picture, but only where that helps', async () => {
+  const { Hall } = await import('/hall/hall.js'), play = (time, n = 1600) => { const h = { pace: {}, gfx: { scale: 1, dot: 1.6 }, resize() {}, fail(e) { this.failed = e; }, keepUp: Hall.prototype.keepUp }; for (let i = 0; i < n; i++) h.keepUp(time(h.gfx.scale) + (i % 37 ? 0 : 90)); return h; };
+  assert.equal(play(() => 16.7).gfx.scale, 1, 'an odd hiccup changes nothing');
+  { const s = play((k) => Math.max(16.7, 42 * k * k)).gfx.scale; assert.ok(s < 0.75 && s > 0.55, `it settles at ${s}`); }
+  { const h = play(() => 33.3); assert.equal(h.gfx.scale, 1, 'thirty a second to save the battery is left alone'); assert.equal(h.gfx.dot, 1.6); }
+  { const h = play(() => 45); assert.equal(h.gfx.scale, 1); assert.ok(h.gfx.dot > 2, 'lighter shapes where size is not the trouble'); assert.ok(!h.failed); }
+  assert.ok(play(() => 140, 3000).failed, 'and one that cannot cope at all gets the plain view');
+});

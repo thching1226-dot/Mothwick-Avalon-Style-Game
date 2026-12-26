@@ -32,7 +32,7 @@ export class Hall {
     this.host = host; this.sound = sound; this.lite = lite; this.canvas = document.createElement('canvas'); this.canvas.setAttribute('aria-hidden', 'true'); host.prepend(this.canvas);
     this.people = new Map(); this.time = 0; this.cues = []; this.rng = seeded(7); this.tags = new Map(); this.puffs = []; this.talks = []; this.wind = 0; this.air = new Wind(); this.gusts = []; this.free = []; this.bats = [];
     this.see = { yaw: new Muscle(0, 1.7, 1), pitch: new Muscle(0.05, 1.7, 1), zoom: new Muscle(1, 1.6, 1), x: new Muscle(0, 1.5, 1), y: new Muscle(1.72, 1.5, 1), z: new Muscle(2.5, 1.5, 1), sx: new Muscle(0, 2.6, 1), sy: new Muscle(0, 2.6, 1) };
-    this.dim = new Muscle(1, 1.6, 1); this.red = new Muscle(0, 1.2, 1); this.moonUp = new Muscle(0, 1.6, 1); this.moonWin = 0; this.pace = { sum: 0, n: 0 };
+    this.dim = new Muscle(1, 1.6, 1); this.red = new Muscle(0, 1.2, 1); this.moonUp = new Muscle(0, 1.6, 1); this.moonWin = 0; this.pace = {};
   }
 
   // The light copy: a twentieth of the size, no textures but the five windows.
@@ -49,11 +49,12 @@ export class Hall {
     const { Gfx } = await import('/hall/gfx.js');
     // the list is always asked for afresh, and names the sculptures it goes with, so an update can't mix old with new
     const meta = await fetch('/3d/hall.json', { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error('hall.json'); return r.json(); });
+    const further = fetch('/3d/hall-lod.json', { cache: 'no-cache' }).then((r) => r.json()).then(async (m) => (m.of === meta.made ? { ...m, buffer: await file(`/3d/hall-lod.bin?${m.made}`).then((r) => r.arrayBuffer()) } : null)).catch(() => null);
     const small = fetch('/3d/hall-lite.json', { cache: 'no-cache' }).then((r) => r.json()).then(async (m) => [await file(`/3d/hall-lite.bin?${m.made}`).then((r) => r.arrayBuffer()), m]).catch(() => null);
     const [buffer, ...rest] = await Promise.all([file(`/3d/hall.bin?${meta.made}`).then((r) => r.arrayBuffer()), ...['wall', 'wall-n', 'floor', 'floor-n'].map((n) => picture(`/3d/${n}.webp`)), ...[1, 2, 3, 4, 5].map((i) => picture(`/3d/window-${i}-glass.webp`)), ...[1, 2, 3, 4, 5].map((i) => picture(`/3d/window-${i}-lead.webp`)), ...[1, 2, 3, 4, 5].map((i) => file(`/3d/window-${i}.json`).then((r) => r.json()))]);
     if (this.stopped) return;
     const g = (this.gfx = new Gfx(this.canvas)); g.onLost = () => this.fail(new Error('the graphics chip was taken away')); this.meta = meta; await g.build();
-    g.load(buffer, meta); { const l = await small; if (this.stopped) return; if (l) g.load(...l, true); } this.tex = { wallC: g.image(rest[0], true), wallN: g.image(rest[1], true), floorC: g.image(rest[2], true), floorN: g.image(rest[3], true) };
+    g.load(buffer, meta, false, await further); { const l = await small; if (this.stopped) return; if (l) g.load(...l, true); } this.tex = { wallC: g.image(rest[0], true), wallN: g.image(rest[1], true), floorC: g.image(rest[2], true), floorN: g.image(rest[3], true) };
     this.glass = rest.slice(4, 9).map(canvasOf); g.glass(this.glass, rest.slice(9, 14).map(canvasOf)); this.panes = rest.slice(14, 19);
     this.furnish(); this.open();
   }
@@ -103,7 +104,7 @@ export class Hall {
 
   resize() {
     if (!this.gfx) return; const w = this.host.clientWidth, h = this.host.clientHeight; if (!w || !h) return; this.w = w; this.h = h; if (this.lite) return this.gfx.resize(w, h);
-    this.gfx.resize(w, h, Math.min(devicePixelRatio || 1, Math.sqrt(3.7e6 / (w * h))));
+    this.gfx.resize(w, h, Math.min(devicePixelRatio || 1, Math.sqrt((matchMedia('(pointer: coarse)').matches ? 2.3e6 : 2.9e6) / (w * h)))); // more dots than this and nobody could tell
   }
 
   // ---------------------------------------------------------------- what the game says
@@ -430,7 +431,7 @@ export class Hall {
     this.wins.forEach((w, i) => { const R = this.meta.R - 0.1, q = [Math.sin(w.a) * R, 4.42, -Math.cos(w.a) * R], m = c.vp, W = m[3] * q[0] + m[7] * q[1] + m[11] * q[2] + m[15]; out.push({ id: `w${i}`, x: ((m[0] * q[0] + m[4] * q[1] + m[8] * q[2] + m[12]) / W * 0.5 + 0.5) * this.w, y: (0.5 - (m[1] * q[0] + m[5] * q[1] + m[9] * q[2] + m[13]) / W * 0.5) * this.h, near: W, on: W > 0.3 }); });
     this.onPlace(out);
   }
-  render() { const s = this.scene(); this.cam = s.cam; this.gfx.draw(s); this.label(); }
+  render() { const s = this.scene(); this.cam = s.cam; this.gfx.draw(s); if (!this.warmed) { this.warmed = true; this.gfx.warm?.(s); } this.label(); }
 
   start() {
     if (this.going || this.stopped) return; this.going = true; let last = 0; const loop = (now) => {
@@ -438,8 +439,16 @@ export class Hall {
       try { for (let left = h; left > 1e-4; left -= 0.034) this.tick(Math.min(left, 0.034)); if (this.blind) return; /* something else fills the screen just now */ this.render(); if (this.onFirst) { this.onFirst(); this.onFirst = null; } } catch (e) { this.fail(e); }
     }; this.raf = requestAnimationFrame(loop);
   }
-  // If this device can't keep up, draw a little smaller rather than stutter.
-  keepUp(ms) { const p = this.pace; if (ms > 400) return; if (this.lite) { p.slow = (p.slow ?? 0) * 0.98 + (ms > 130 ? 1 : 0); if (p.slow > 30) this.fail(new Error('too slow for 3D')); return; } p.sum += ms; if (++p.n < 50) return; const mean = p.sum / p.n; p.sum = p.n = 0; p.warm = (p.warm ?? 0) + 1; if (p.warm < 2) return; const g = this.gfx; if (mean > 21.5 && g.scale > 0.45) { g.scale = Math.max(0.45, g.scale * (mean > 34 ? 0.72 : 0.86)); this.resize(); } else if (mean > 85) { p.bad = (p.bad ?? 0) + 1; if (p.bad > 2) this.fail(new Error('too slow for 3D')); } }
+  // If this device can't keep up, draw a little smaller rather than stutter. It goes by the usual picture, not by the odd hiccup; and if smaller pictures
+  // come no faster, as when a tablet saves its battery by showing thirty a second, it goes back to the full size and leaves it there.
+  keepUp(ms) {
+    const p = this.pace; if (ms > 400) return; if (this.lite) { p.slow = (p.slow ?? 0) * 0.98 + (ms > 130 ? 1 : 0); if (p.slow > 30) this.fail(new Error('too slow for 3D')); return; }
+    (p.list ??= []).push(ms); if (p.list.length < 40) return; const usual = p.list.sort((a, b) => a - b)[20]; p.list = []; if (!p.begun) { p.begun = true; return; }
+    const g = this.gfx; if (usual <= Math.max(21.5, (p.clock ?? 0) * 1.25)) { p.late = 0; p.last = null; return; }
+    p.late = (p.late ?? 0) + 1; if (p.late < 2 && usual < 34) return; p.late = 0; p.full ??= g.scale;
+    if (p.last && usual > p.last * 0.93 && (p.vain = (p.vain ?? 0) + 1) >= 2 && usual < 85) { p.clock = usual; p.last = null; p.vain = 0; g.scale = p.full; if (usual > 36) g.dot = Math.max(g.dot, 3); /* it isn't the size, so lighter shapes instead */ this.resize(); return; }
+    if (g.scale > 0.45) { p.last = usual; g.scale = Math.max(0.45, g.scale * (usual > 34 ? 0.74 : 0.86)); this.resize(); } else if (usual > 85 && (p.bad = (p.bad ?? 0) + 1) > 2) this.fail(new Error('too slow for 3D'));
+  }
   stop() { this.stopped = true; cancelAnimationFrame(this.raf); this.watch?.disconnect(); if (this.gfx) { this.gfx.onLost = null; this.gfx.dispose(); } this.canvas.remove(); }
 }
 const OWN = { p: [0.36, 1.014, 0.56], f: [-0.3, -0.03, 1], u: [0.08, 1, 0.04], c: 0.34 }, OWN2 = { p: [0.34, 1.014, 0.57], f: [-0.38, -0.03, 0.95], u: [0.05, 1, 0.05], c: 0.42 };

@@ -147,9 +147,11 @@ void paint(inout Look k, inout vec2 bump) {
 bool hole(vec2 q) { float w = uWinBox.x * .955, top = uWinBox.y * .985, r = w * 2.1, rise = sqrt(r * r - (r - w) * (r - w)), y = q.y - uWinBox.z; return abs(q.x) < w && y > -top && (y < top - rise || length(vec2(abs(q.x) + r - w, y - top + rise)) < r); }
 void main() {
   int m = vMat;
+#ifdef HOLED
   if (uFade < 1. && ign(gl_FragCoord.xy) > uFade) discard;
   if (uGrow < 1. && vX.y > uGrow) discard;
   if (m == 31 && hole(vB.xy)) discard;
+#endif
   vec3 v = normalize(uEye - vP), n = normalize(vN), bn = normalize(vBN);
   if (m == 8 || m == 30 || m == 31 || m == 34 || m == 32 || m >= 36 ? dot(n, v) < 0. : !gl_FrontFacing) n = -n;
   // a flat frame on the sculpture, for grain that moves with it
@@ -164,7 +166,11 @@ void main() {
     if (m == 1 && uPattern.x > 0.) { // a woven pattern of ogees
       vec2 q = vec2(atan(vB.x, vB.z + .02) * .17, vB.y) * uPattern.x; if (vB.x * vB.x > .036) q = uv * uPattern.x; q.x += .5 * mod(floor(q.y), 2.); vec2 f = fract(q) - .5; float r = length(f * vec2(1., .72)), t = atan(f.x, f.y), leaf = smoothstep(.02, -.02, r - .20 - .10 * cos(t * 6.) * cos(t * 2.)), ring = smoothstep(.022, .0, abs(abs(f.x) + .72 * abs(f.y) - .47) - .012); float w = max(leaf, ring) * uPattern.y; c = mix(c, uPal[2] * 1.15, w); k.rough = mix(k.rough, .5, w); }
     if (m == 1 && vX.y > .5) { c = uPal[4] * .8; k.metal = .7; k.rough = .42; b *= 2.; }
-    if (m == 34) { vec2 q = vec2(vB.x / uPattern.x + .5, vB.y / uPattern.y); vec4 g = texture(uArms, (vec2(mod(uEmblem, 4.), floor(uEmblem / 4.)) + clamp(vec2(q.x, -q.y), .01, .99)) * vec2(.25, .5)); c = pow(g.rgb, vec3(2.2)); if (g.a < .4) discard; k.sheen = .3; }
+    if (m == 34) { vec2 q = vec2(vB.x / uPattern.x + .5, vB.y / uPattern.y); vec4 g = texture(uArms, (vec2(mod(uEmblem, 4.), floor(uEmblem / 4.)) + clamp(vec2(q.x, -q.y), .01, .99)) * vec2(.25, .5)); c = pow(g.rgb, vec3(2.2)); 
+#ifdef HOLED
+      if (g.a < .4) discard;
+#endif
+      k.sheen = .3; }
     k.a = c * (.70 + .30 * d.b) * (.72 + .5 * e.b); k.soft = .25;
   } else if (m == 3) { vec2 q = uv * vec2(1., .16); vec4 s = texture(uDetail, vec3(q * 22., 2.)); vec3 up = mat3(uM) * vec3(0., 1., 0.); k.T = normalize(up - n * dot(up, n) + T * (s.r - .5) * .7); k.a = uPal[3] * (.55 + .8 * s.b); b = (s.rg - .5) * vec2(1.3, .2); k.hair = .85; k.rough = .6; k.soft = .35; }
   else if (m == 4) { k.a = uPal[4]; k.metal = 1.; d = DET(1, 14.); k.rough = .26 + .25 * d.b; b = (d.rg - .5) * .35; k.a *= mix(.35, 1., smoothstep(.2, .7, ao)); k.gloss = 1.; }
@@ -221,7 +227,7 @@ void main() {
   o = vec4(c, 1.);
 }`],
   // the same shapes, seen from a light
-  cast: [`${SKINNED} flat out int vMat; out vec2 vX; uniform float uSlim; void main() { vec3 p, n; pose(p, n); p -= n * uSlim; vMat = int(aS.x); vX = aX; gl_Position = uVP * vec4(p, 1.); }`, 'precision highp float; uniform float uFade; void main() { if (uFade < .5) discard; }'],
+  cast: [`${SKINNED} flat out int vMat; out vec2 vX; uniform float uSlim; void main() { vec3 p, n; pose(p, n); p -= n * uSlim; vMat = int(aS.x); vX = aX; gl_Position = uVP * vec4(p, 1.); }`, 'precision highp float; void main() {}'],
 
   // stained glass, lit from outside; where it has gone, the night
   glass: [`uniform mat4 uVP, uM; uniform vec4 uWinBox; uniform vec2 uOff; out vec3 vP, vL; out vec2 vU; void main() { vec2 q = vec2(gl_VertexID % 2, gl_VertexID / 2) * 2. - 1.; vU = q * vec2(.5, -.5) + .5; vL = vec3(q.x * uWinBox.x, uWinBox.z + q.y * uWinBox.y, uOff.x); vec4 p = uM * vec4(vL, 1.); vP = p.xyz; gl_Position = uVP * p; }`, `${COMMON}
@@ -355,6 +361,11 @@ function arms() {
   return c;
 }
 
+// The same surfaces again, for the few that can have gaps in them: a wall round a window, a fringed banner, someone fading in. Kept apart because a
+// chip can only skip what is hidden behind something if it knows beforehand that the thing in front has no holes.
+PROGRAMS.holed = [PROGRAMS.solid[0], `#define HOLED\n${PROGRAMS.solid[1]}`];
+const HOLED = new Set(['bayWindow', 'banner']), DOT = 1.6; // how many dots a lighter sculpture may stray before it would show
+
 // ---------------------------------------------------------------- the renderer
 export class Gfx {
   constructor(canvas) {
@@ -362,7 +373,7 @@ export class Gfx {
     if (!gl) throw new Error('no WebGL2');
     if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) throw new Error('no HDR targets');
     gl.getExtension('OES_texture_float_linear'); this.para = gl.getExtension('KHR_parallel_shader_compile');
-    this.canvas = canvas; this.progs = {}; this.meshes = {}; this.scale = 1; this.empty = gl.createVertexArray(); this.rows = 12;
+    this.canvas = canvas; this.progs = {}; this.meshes = {}; this.scale = 1; this.dot = DOT; this.empty = gl.createVertexArray(); this.rows = 12;
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; this.onLost?.(); });
   }
   async build() {
@@ -395,9 +406,10 @@ export class Gfx {
   }
   reglass(i, canvas) { const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.panes); gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, canvas.width, canvas.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, canvas); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); }
   // light: the small copies of the sculptures, which are plenty for casting shadows
-  load(buffer, meta, light = false) {
-    const gl = this.gl, bytes = meta.verts * 16, vb = gl.createBuffer(), ib = gl.createBuffer(); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(buffer, 0, bytes), gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint8Array(buffer, bytes), gl.STATIC_DRAW);
-    this.shades ??= {}; for (const [k, m] of Object.entries(meta.meshes)) (light ? this.shades : this.meshes)[k] = { ...this.wire(vb, ib, m.v * 16), lo: m.lo, size: m.size, count: m.count, at: m.i * 2, slim: light ? 0.007 : 0 };
+  // far: shorter lists of triangles over the same corners, for sculptures that stand further off (art/hall/lod.mjs)
+  load(buffer, meta, light = false, far = null) {
+    const gl = this.gl, bytes = meta.verts * 16, whole = buffer.byteLength - bytes, vb = gl.createBuffer(), ib = gl.createBuffer(); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(buffer, 0, bytes), gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, whole + (far?.buffer.byteLength ?? 0), gl.STATIC_DRAW); gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, new Uint8Array(buffer, bytes)); if (far) gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, whole, new Uint8Array(far.buffer));
+    this.shades ??= {}; for (const [k, m] of Object.entries(meta.meshes)) (light ? this.shades : this.meshes)[k] = { ...this.wire(vb, ib, m.v * 16), lo: m.lo, size: m.size, count: m.count, at: m.i * 2, slim: light ? 0.007 : 0, mid: m.lo.map((l, i) => l + m.size[i] / 2), r: Math.hypot(...m.size) / 2, lighter: far?.meshes[k]?.filter(Boolean).map(([count, i, stray]) => ({ count, at: whole + i * 2, stray })) };
   }
   wire(vb, ib, at) { const gl = this.gl, vao = gl.createVertexArray(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); for (let i = 0; i < 4; i++) gl.enableVertexAttribArray(i); gl.vertexAttribPointer(0, 3, gl.UNSIGNED_SHORT, true, 16, at); gl.vertexAttribPointer(1, 2, gl.UNSIGNED_BYTE, true, 16, at + 6); gl.vertexAttribPointer(2, 2, gl.SHORT, true, 16, at + 8); gl.vertexAttribIPointer(3, 4, gl.UNSIGNED_BYTE, 16, at + 12); gl.bindVertexArray(null); return { vao }; }
   // simple shapes built here: hanging cloth, and the card people look at
@@ -418,40 +430,69 @@ export class Gfx {
     this.airT = tex(W >> 1, H >> 1); this.mips = []; for (let i = 1; i < 7 && Math.min(W, H) >> i > 6; i++) this.mips.push(tex(W >> i, H >> i));
   }
 
-  use(name) { const g = this.progs[name], gl = this.gl; if (this.now !== g) { gl.useProgram(g.p); this.now = g; } return g.u; }
+  use(name) { const g = this.progs[name], gl = this.gl; if (this.now !== g) { gl.useProgram(g.p); this.now = g; this.was = {}; } return g.u; }
   bind(unit, t, u, kind = this.gl.TEXTURE_2D) { const gl = this.gl; gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(kind, t); if (u != null) gl.uniform1i(u, unit); }
   // what every lit surface needs to know
   lights(u, s) {
     const gl = this.gl, c = s.cam; gl.uniform3fv(u.uEye, c.eye); gl.uniform3fv(u.uMoonD, s.moonD); gl.uniform3fv(u.uMoonC, s.moonC); gl.uniform3fv(u.uSky, s.sky); gl.uniform3fv(u.uAmbU, s.ambU); gl.uniform3fv(u.uAmbD, s.ambD); gl.uniform4fv(u.uCan, s.candle); gl.uniform4fv(u.uTorch, s.torches); gl.uniform4fv(u.uLan, s.lantern); gl.uniform3fv(u.uLanC, s.lanternC); if (u.uFlame) gl.uniform4fv(u.uFlame, s.flamePos); gl.uniform3fv(u.uWinC, s.winC); gl.uniform2fv(u.uWinA, s.winA); gl.uniform4fv(u.uWinBox, s.winBox); gl.uniform1i(u.uMoonWin, s.moonWin); gl.uniform1f(u.uTime, s.time); gl.uniform4fv(u.uRay, s.rays); if (u.uMoonM) gl.uniformMatrix4fv(u.uMoonM, false, s.moonM);
     const A = gl.TEXTURE_2D_ARRAY; this.bind(0, this.panes, u.uGlass, A); this.bind(1, this.leads, u.uLead, A); this.bind(2, this.detail, u.uDetail, A); this.bind(3, s.tex.wallC, u.uWallC); this.bind(4, s.tex.wallN, u.uWallN); this.bind(5, s.tex.floorC, u.uFloorC); this.bind(6, s.tex.floorN, u.uFloorN); this.bind(7, this.arms, u.uArms); this.bind(8, this.cast.t, u.uCast); this.bind(9, this.moonCast.t, u.uMoonCast);
   }
+  // Only tells the chip what differs from the thing drawn before.
   item(u, it, shade = false) {
-    const gl = this.gl, m = (shade && this.shades?.[it.mesh]) || this.meshes[it.mesh]; if (shade) gl.uniform1f(u.uSlim, m.slim ?? 0); gl.bindVertexArray(m.vao); gl.uniformMatrix4fv(u.uM, false, it.m); gl.uniform3fv(u.uLo, m.lo); gl.uniform3fv(u.uSize, m.size); gl.uniform1i(u.uRow, it.row ?? -1); gl.uniform4fv(u.uWave, it.wave ?? ZERO); gl.uniform1f(u.uFade, it.fade ?? 1); if (it.keep) gl.uniform4fv(u.uKeep, it.keep); else gl.uniform4fv(u.uKeep, NOTHING);
-    if (u.uPal) { if (this.pal !== it.pal) { gl.uniform3fv(u.uPal, it.pal); this.pal = it.pal; } gl.uniform1f(u.uGrow, it.grow ?? 1); gl.uniform1f(u.uEmblem, it.emblem ?? 0); gl.uniform1f(u.uGlow, it.glow ?? 0); gl.uniform2fv(u.uPattern, it.pattern ?? ZERO2); if (it.iris) { gl.uniform3fv(u.uLook, it.look); gl.uniform3fv(u.uTint, it.iris); } } // a face is only looked at where there is one
-    gl.uniform4fv(u.uHead, it.head ?? ZERO); if (it.head) { gl.uniform4fv(u.uFace, it.face); if (u.uBrow) { gl.uniform4fv(u.uBrow, it.brow); gl.uniform1f(u.uLid, it.lids); } }
-    gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_SHORT, m.at);
+    const gl = this.gl, m = (shade && this.shades?.[it.mesh]) || this.meshes[it.mesh], was = this.was, tell = (k, v, how) => { if (was[k] !== v) { was[k] = v; how.call(gl, u[k], v); } };
+    if (was.m !== m) { was.m = m; gl.bindVertexArray(m.vao); gl.uniform3fv(u.uLo, m.lo); gl.uniform3fv(u.uSize, m.size); if (shade) gl.uniform1f(u.uSlim, m.slim ?? 0); } gl.uniformMatrix4fv(u.uM, false, it.m); tell('uRow', it.row ?? -1, gl.uniform1i); tell('uWave', it.wave ?? ZERO, gl.uniform4fv); tell('uKeep', it.keep ?? NOTHING, gl.uniform4fv);
+    if (u.uPal) { tell('uPal', it.pal, gl.uniform3fv); tell('uFade', it.fade ?? 1, gl.uniform1f); tell('uGrow', it.grow ?? 1, gl.uniform1f); tell('uEmblem', it.emblem ?? 0, gl.uniform1f); tell('uGlow', it.glow ?? 0, gl.uniform1f); tell('uPattern', it.pattern ?? ZERO2, gl.uniform2fv); if (it.iris) { gl.uniform3fv(u.uLook, it.look); gl.uniform3fv(u.uTint, it.iris); } } // a face is only looked at where there is one
+    tell('uHead', it.head ?? ZERO, gl.uniform4fv); if (it.head) { gl.uniform4fv(u.uFace, it.face); if (u.uBrow) { gl.uniform4fv(u.uBrow, it.brow); gl.uniform1f(u.uLid, it.lids); } }
+    const as = shade ? m : it.as ?? m; gl.drawElements(gl.TRIANGLES, as.count, gl.UNSIGNED_SHORT, as.at);
+  }
+  puffing(data) { const gl = this.gl; if (!this.puff) { this.puff = { vao: gl.createVertexArray(), b: gl.createBuffer() }; gl.bindVertexArray(this.puff.vao); gl.bindBuffer(gl.ARRAY_BUFFER, this.puff.b); gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW); for (let i = 0; i < 2; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 32, i * 16); gl.vertexAttribDivisor(i, 1); } } }
+  blowing(data) {
+    const gl = this.gl;
+      if (!this.gale) { this.gale = { vao: gl.createVertexArray(), b: gl.createBuffer() }; gl.bindVertexArray(this.gale.vao); gl.bindBuffer(gl.ARRAY_BUFFER, this.gale.b); gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW); [[3, 0], [4, 3], [3, 7]].forEach(([n, at], i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, EACH * 4, at * 4); }); const ix = new Uint16Array(MOST * ROWS * COLS * 6); let k = 0; for (let j = 0; j < MOST * ROWS - 1; j++) for (let i = 0; i < COLS; i++) { const q = j * COLS + i, e = i < COLS - 1 ? 1 : 0; ix.set([q, q + e, q + COLS, q + e, q + COLS + e, q + COLS], k); k += 6; } gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ix, gl.STATIC_DRAW); }
+  }
+  // The first time a chip draws something new it stops to work out how. Better now, behind closed doors, than when the glass breaks: one of each, too small to see.
+  warm(s) {
+    const gl = this.gl, c = s.cam; if (this.lost) return; this.now = null; this.puffing(s.puffs.data); this.blowing(s.wind.data); if (!this.shard) this.shards(new Float32Array(21), new Uint16Array([0, 0, 0]));
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.ms); gl.viewport(0, 0, this.W, this.H); gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    for (const [name, vao, draw] of [['shard', this.shard.vao, () => gl.drawElements(gl.TRIANGLES, 3, gl.UNSIGNED_SHORT, 0)], ['puff', this.puff.vao, () => { gl.bindBuffer(gl.ARRAY_BUFFER, this.puff.b); gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(8)); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 1); }], ['wind', this.gale.vao, () => { gl.bindBuffer(gl.ARRAY_BUFFER, this.gale.b); gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(EACH * COLS * 2)); gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0); }]]) { const u = this.use(name); this.lights(u, s); gl.uniformMatrix4fv(u.uVP, false, c.vp); if (name === 'shard') this.bind(10, this.bodyTex, u.uBody); gl.bindVertexArray(vao); draw(); }
+    gl.bindVertexArray(this.empty); gl.depthMask(true); gl.disable(gl.BLEND);
+  }
+  // What the camera can see, nearest first, each in the lightest version that looks no different from there.
+  pick(s) {
+    const c = s.cam, m = c.vp, E = c.eye, dots = this.H / (2 * c.ty), whole = (this.whole ??= []), holed = (this.gaps ??= []); whole.length = holed.length = 0;
+    const edges = [[1, 0], [-1, 0], [1, 1], [-1, 1]].map(([k, r]) => { const e = [m[3] + k * m[r], m[7] + k * m[4 + r], m[11] + k * m[8 + r], m[15] + k * m[12 + r]], l = Math.hypot(e[0], e[1], e[2]); return e.map((x) => x / l); });
+    for (const it of s.items) {
+      const M = this.meshes[it.mesh]; let far = 0;
+      if (it.row >= 0) { if (it.at) far = Math.hypot(it.at[0] - E[0], 1.1 - E[1], it.at[2] - E[2]) - 0.6; } else if (M.mid) {
+        const q = it.m, [x, y, z] = M.mid, X = q[0] * x + q[4] * y + q[8] * z + q[12], Y = q[1] * x + q[5] * y + q[9] * z + q[13], Z = q[2] * x + q[6] * y + q[10] * z + q[14], r = M.r * Math.max(Math.hypot(q[0], q[1], q[2]), Math.hypot(q[4], q[5], q[6]), Math.hypot(q[8], q[9], q[10])) + (it.wave ? 0.5 : 0.02);
+        if (edges.some((e) => e[0] * X + e[1] * Y + e[2] * Z + e[3] < -r)) continue; far = Math.hypot(X - E[0], Y - E[1], Z - E[2]) - r;
+      }
+      far = Math.max(far, 0.2); it.far = far; it.as = M; if (M.lighter) for (const l of M.lighter) if (l.stray * dots < this.dot * far) it.as = l;
+      (HOLED.has(it.mesh) || (it.fade ?? 1) < 1 || (it.grow ?? 1) < 1 ? holed : whole).push(it);
+    }
+    whole.sort((a, b) => a.far - b.far); holed.sort((a, b) => a.far - b.far);
   }
   draw(s) {
-    const gl = this.gl, c = s.cam; if (this.lost) return; this.now = null; this.pal = null;
+    const gl = this.gl, c = s.cam; if (this.lost) return; this.now = null; this.was = {};
     gl.bindTexture(gl.TEXTURE_2D, this.boneTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, WIDE, this.rows, gl.RGBA, gl.FLOAT, this.bones); gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LEQUAL); gl.disable(gl.CULL_FACE);
     // who the candles and the moon can't reach
     let u = this.use('cast'); this.bind(10, this.boneTex, u.uBones); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.cast.f); gl.viewport(0, 0, CAST * 2, CAST * 2); gl.clear(gl.DEPTH_BUFFER_BIT); const P = mat.persp(2 * Math.atan(SPAN), 1, NEAR, FAR), L = s.candle;
-    FACES.forEach((d, i) => { const z = [-d[0], 0, -d[2]], x = [-d[2], 0, d[0]], V = new Float32Array([x[0], 0, z[0], 0, x[1], 1, z[1], 0, x[2], 0, z[2], 0, -(x[0] * L[0] + x[2] * L[2]), -L[1], -(z[0] * L[0] + z[2] * L[2]), 1]); gl.viewport((i & 1) * CAST, (i >> 1) * CAST, CAST, CAST); gl.uniformMatrix4fv(u.uVP, false, mat.mul(P, V)); for (const it of s.casters) { if (it.at) { const dx = it.at[0] - L[0], dz = it.at[2] - L[2], f = dx * d[0] + dz * d[2], q = Math.abs(dx * x[0] + dz * x[2]); if (f < -0.35 || q > Math.max(f, 0) * 1.06 + 0.62) continue; } this.item(u, it, true); } });
-    if (s.moonWin >= 0) { gl.bindFramebuffer(gl.FRAMEBUFFER, this.moonCast.f); gl.viewport(0, 0, 1024, 1024); gl.clear(gl.DEPTH_BUFFER_BIT); gl.uniformMatrix4fv(u.uVP, false, s.moonM); for (const it of s.casters) this.item(u, it, true); }
+    FACES.forEach((d, i) => { const z = [-d[0], 0, -d[2]], x = [-d[2], 0, d[0]], V = new Float32Array([x[0], 0, z[0], 0, x[1], 1, z[1], 0, x[2], 0, z[2], 0, -(x[0] * L[0] + x[2] * L[2]), -L[1], -(z[0] * L[0] + z[2] * L[2]), 1]); gl.viewport((i & 1) * CAST, (i >> 1) * CAST, CAST, CAST); gl.uniformMatrix4fv(u.uVP, false, mat.mul(P, V)); for (const it of s.casters) { if (it.fade < 0.5) continue; if (it.at) { const dx = it.at[0] - L[0], dz = it.at[2] - L[2], f = dx * d[0] + dz * d[2], q = Math.abs(dx * x[0] + dz * x[2]); if (f < -0.35 || q > Math.max(f, 0) * 1.06 + 0.62) continue; } this.item(u, it, true); } });
+    if (s.moonWin >= 0) { gl.bindFramebuffer(gl.FRAMEBUFFER, this.moonCast.f); gl.viewport(0, 0, 1024, 1024); gl.clear(gl.DEPTH_BUFFER_BIT); gl.uniformMatrix4fv(u.uVP, false, s.moonM); for (const it of s.casters) if (!(it.fade < 0.5)) this.item(u, it, true); }
     gl.disable(gl.POLYGON_OFFSET_FILL);
     // the hall
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.ms); gl.viewport(0, 0, this.W, this.H); gl.clearColor(0.002, 0.002, 0.004, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    u = this.use('solid'); this.lights(u, s); this.bind(10, this.boneTex, u.uBones); gl.uniformMatrix4fv(u.uVP, false, c.vp); for (const it of s.items) this.item(u, it);
+    this.pick(s); for (const [name, list] of [['solid', this.whole], ['holed', this.gaps]]) { u = this.use(name); this.lights(u, s); this.bind(10, this.boneTex, u.uBones); gl.uniformMatrix4fv(u.uVP, false, c.vp); for (const it of list) this.item(u, it); }
     gl.bindVertexArray(this.empty);
     for (const name of ['glass', 'lead']) { u = this.use(name); this.lights(u, s); gl.uniformMatrix4fv(u.uVP, false, c.vp); gl.uniform2f(u.uOff, name === 'glass' ? -0.21 : -0.19, 0); for (const w of s.windows) { gl.uniformMatrix4fv(u.uM, false, w.m); gl.uniform1i(u.uI, w.i); gl.uniform4fv(u.uState, w.state); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); } }
     gl.enable(gl.BLEND); gl.depthMask(false);
     if (s.shards) { u = this.use('shard'); this.lights(u, s); gl.bindTexture(gl.TEXTURE_2D, this.bodyTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, 8, gl.RGBA, gl.FLOAT, s.shards); this.bind(10, this.bodyTex, u.uBody); gl.uniformMatrix4fv(u.uVP, false, c.vp); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.bindVertexArray(this.shard.vao); gl.drawElements(gl.TRIANGLES, this.shard.count, gl.UNSIGNED_SHORT, 0); gl.bindVertexArray(this.empty); }
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    if (s.puffs.count) { u = this.use('puff'); this.lights(u, s); gl.uniformMatrix4fv(u.uVP, false, c.vp); gl.uniform3fv(u.uCX, c.x); gl.uniform3fv(u.uCY, c.y); if (!this.puff) { this.puff = { vao: gl.createVertexArray(), b: gl.createBuffer() }; gl.bindVertexArray(this.puff.vao); gl.bindBuffer(gl.ARRAY_BUFFER, this.puff.b); gl.bufferData(gl.ARRAY_BUFFER, s.puffs.data.byteLength, gl.DYNAMIC_DRAW); for (let i = 0; i < 2; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 32, i * 16); gl.vertexAttribDivisor(i, 1); } } gl.bindVertexArray(this.puff.vao); gl.bindBuffer(gl.ARRAY_BUFFER, this.puff.b); gl.bufferSubData(gl.ARRAY_BUFFER, 0, s.puffs.data, 0, s.puffs.count * 8); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, s.puffs.count); gl.bindVertexArray(this.empty); }
+    if (s.puffs.count) { u = this.use('puff'); this.lights(u, s); gl.uniformMatrix4fv(u.uVP, false, c.vp); gl.uniform3fv(u.uCX, c.x); gl.uniform3fv(u.uCY, c.y); this.puffing(s.puffs.data); gl.bindVertexArray(this.puff.vao); gl.bindBuffer(gl.ARRAY_BUFFER, this.puff.b); gl.bufferSubData(gl.ARRAY_BUFFER, 0, s.puffs.data, 0, s.puffs.count * 8); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, s.puffs.count); gl.bindVertexArray(this.empty); }
     if (s.wind?.parts.length) {
       u = this.use('wind'); this.lights(u, s); gl.uniformMatrix4fv(u.uVP, false, c.vp);
-      if (!this.gale) { this.gale = { vao: gl.createVertexArray(), b: gl.createBuffer() }; gl.bindVertexArray(this.gale.vao); gl.bindBuffer(gl.ARRAY_BUFFER, this.gale.b); gl.bufferData(gl.ARRAY_BUFFER, s.wind.data.byteLength, gl.DYNAMIC_DRAW); [[3, 0], [4, 3], [3, 7]].forEach(([n, at], i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, EACH * 4, at * 4); }); const ix = new Uint16Array(MOST * ROWS * COLS * 6); let k = 0; for (let j = 0; j < MOST * ROWS - 1; j++) for (let i = 0; i < COLS; i++) { const q = j * COLS + i, e = i < COLS - 1 ? 1 : 0; ix.set([q, q + e, q + COLS, q + e, q + COLS + e, q + COLS], k); k += 6; } gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ix, gl.STATIC_DRAW); }
+      this.blowing(s.wind.data);
       gl.bindVertexArray(this.gale.vao); gl.bindBuffer(gl.ARRAY_BUFFER, this.gale.b); gl.bufferSubData(gl.ARRAY_BUFFER, 0, s.wind.data, 0, s.wind.corners * EACH); for (const [from, rows] of s.wind.parts) gl.drawElements(gl.TRIANGLES, (rows - 1) * COLS * 6, gl.UNSIGNED_SHORT, from * 6 * 2); gl.bindVertexArray(this.empty);
     }
     gl.blendFunc(gl.ONE, gl.ONE); u = this.use('flame'); gl.uniformMatrix4fv(u.uVP, false, c.vp); gl.uniform3fv(u.uCX, c.x); for (const f of s.flames) { gl.uniform4fv(u.uAt, f.at); gl.uniform4fv(u.uF, f.f); gl.uniform1f(u.uBig, f.big ? 1 : 0); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
