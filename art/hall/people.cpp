@@ -4,6 +4,7 @@
 // bones, in the order hall.js expects
 enum { ROOT, SPINE, CHEST, NECK, HEAD, JAW, LID, CLAV, UPPER, FORE, HAND, FA, FB, IA, IB, THUMB, THIGH = 25, SHIN };
 static const V S = {.182f, 1.235f, -.012f}, E = {.250f, .985f, .118f}, W = {.196f, 1.000f, .362f};
+static float pleat(float x) { return .42f - std::pow(std::fabs(std::sin(x * .5f)), .75f); }
 static Skin two(int a, int b, float t) { return {uint8_t(a), uint8_t(b), uint8_t(255 * clampf(1 - t)), 0}; }
 
 // ---------------------------------------------------------------- the head
@@ -19,7 +20,7 @@ static float skull(V p, const Face &f) {
   d = smin(d, ball(m, {.034f * f.jaw, -.058f, .004f}, .021f), .030f); // the corner of the jaw
   d = smin(d, egg(p, {0, -.0985f, .064f}, {.0235f * f.chin, .0145f, .0160f}), .040f);
   d = smin(d, egg(m, {.0300f, -.0480f, .0520f}, {.0200f, .0230f, .0170f * (1.12f - .40f * f.age)}), .030f); // the flesh of the cheek, thinner with age
-  d = smin(d, egg(m, {.0405f, -.022f, .0585f}, {.0215f, .0150f * f.cheek, .0175f}), .036f);
+  d = smin(d, egg(m, {.0405f, -.022f, .0585f}, {.0215f, .0150f * f.cheek, .0172f + .0022f * f.cheek}), .032f);
   d = smin(d, rod(m, {.010f, .0185f, .0835f}, {.045f, .0195f, .0675f}, .0072f * f.brow), .016f);
   return d;
 }
@@ -27,7 +28,7 @@ static float headShape(V p, const Face &f, bool inside = true) {
   V q = intoHead(p, f), m = flip(q);
   float d = skull(q, f);
   // sockets, then lids wrapped round the eyeballs
-  d = smax(d, -egg(m, {.0310f, .0020f, .0925f}, {.0185f, .0108f, .0150f}), .015f);
+  d = smax(d, -egg(m, {.0305f, .0030f, .0930f}, {.0195f, .0118f, .0168f}), .013f); // set deeper under the brow
   V e = {.0310f, .0010f, .0672f};
   float ex = (m.x - e.x) / .0150f, eye = ball(m, e, .0151f), open = .0056f * f.eyes, lash = m.y - (e.y + open - ex * ex * open * 1.15f + ex * .0010f), low = (e.y - .0036f + ex * ex * .0036f + ex * .0010f) - m.y, gap = std::max(lash, low);
   d = smin(d, smax(eye, -gap, .0008f), .0052f);
@@ -39,22 +40,23 @@ static float headShape(V p, const Face &f, bool inside = true) {
   float ty = -.0300f - .0035f * (f.nose - 1) * 4, tz = .0985f + .010f * (f.nose - 1);
   float n = cone(q, {0, .013f, .0800f}, {0, -.012f, .0900f + b}, .0062f, .0068f);
   n = smin(n, cone(q, {0, -.012f, .0900f + b}, {0, ty, tz}, .0068f, .0088f * f.nose), .008f);
-  n = smin(n, egg(m, {.0098f * f.nose, ty - .0018f, .0885f}, {.0056f * f.nose, .0058f, .0085f}), .007f);
-  d = smin(d, n, .0105f);
+  n = smin(n, egg(m, {.0104f * f.nose, ty - .0016f, .0885f}, {.0062f * f.nose, .0062f, .0088f}), .0052f); // the wings, with a crease behind them
+  d = smin(d, n, .0092f); d += .0011f * std::exp(-sq((len(V{m.x, q.y, 0} - V{.0104f * f.nose, ty - .0010f, 0}) - .0078f * f.nose) / .0014f)) * step01(ty - .006f, ty + .001f, q.y) * step01(.0095f, .0130f, m.x) * step01(.070f, .080f, q.z);
   d = smax(d, -egg(m, {.0052f * f.nose, ty - .0085f, .0920f}, {.0027f, .0032f, .0048f}), .0018f);
   // the groove from nose to mouth, deeper with age
   d += .0016f * (.35f + f.age) * std::exp(-sq((m.x - .021f - (-.040f - q.y) * .35f) / .0035f)) * step01(-.070f, -.050f, q.y) * step01(-.026f, -.040f, q.y) * step01(.05f, .07f, q.z);
   // lips and the line between them
   float cx = m.x / .0250f, curve = -.0615f - .0006f * cx * cx + .0010f * std::exp(-sq(m.x / .0045f));
   float bow = .0044f - .0009f * std::exp(-sq(m.x / .0030f)) + .0008f * std::exp(-sq((m.x - .0065f) / .0045f)); // the dip in the middle of the top lip
-  float up = cone(m, {0, curve + bow * .72f, .0850f}, {.0225f, -.0620f, .0735f}, .0043f * f.lips, .0008f), lo = cone(m, {0, curve - .0052f, .0840f}, {.0190f, -.0634f, .0745f}, .0054f * f.lips, .0008f);
+  float up = cone(m, {0, curve + bow * .72f, .0850f}, {.0225f, -.0620f, .0735f}, .0047f * f.lips, .0008f), lo = cone(m, {0, curve - .0054f, .0842f}, {.0190f, -.0634f, .0745f}, .0060f * f.lips, .0008f);
   d = smin(d, smin(up, lo, .0010f), .0042f);
   d += .0010f * std::exp(-sq(q.x / .0032f)) * step01(-.0570f, -.0520f, q.y) * step01(-.0400f, -.0440f, q.y) * step01(.07f, .08f, q.z); // the groove under the nose
   if (inside) { d = smax(d, -egg(q, {0, curve, .0820f}, {.0232f, .0008f, .0220f}), .0010f); d = std::max(d, -egg(q, {0, -.0610f, .0590f}, {.0215f, .0120f, .0225f})); }
   d = smax(d, -egg(q, {0, -.0790f, .0925f}, {.016f, .0030f, .0060f}), .008f); // the dip above the chin
   // ears
   V w = turnY(m - V{.0720f, -.0060f, -.0080f}, -.32f);
-  float ear = egg(w, {0, 0, 0}, {.0070f, .0300f, .0175f}); ear = smax(ear, -egg(w, {.0062f, .0030f, .0010f}, {.0042f, .0200f, .0105f}), .003f); ear = smin(ear, egg(w, {.0010f, -.0250f, .0060f}, {.0045f, .0085f, .0070f}), .005f);
+  float ear = egg(w, {0, 0, 0}, {.0070f, .0300f, .0175f}); ear = smax(ear, -egg(w, {.0062f, .0030f, .0010f}, {.0042f, .0200f, .0105f}), .003f); { float ry = w.y / .0205f, rz = (w.z + .0005f) / .0112f, rr = std::hypot(ry, rz); ear -= .0016f * std::exp(-sq((rr - .66f) / .13f)) * step01(.4f, -.5f, rz) * step01(-.95f, -.2f, ry); } // the inner fold
+  ear = smin(ear, egg(w, {.0010f, -.0250f, .0060f}, {.0045f, .0085f, .0070f}), .005f); ear = smin(ear, egg(w, {.0035f, -.0055f, .0125f}, {.0030f, .0052f, .0036f}), .003f); // and the flap in front of the hole
   d = smin(d, ear, .007f);
   // neck, with the two cords down to the collarbone
   float nk = cone(q, {0, -.215f, -.042f}, {0, -.050f, -.022f}, .058f * f.neck, .0455f * f.neck);
@@ -158,16 +160,16 @@ static Skin armRig(V p) {
 }
 static float sleeve(V p, int kind) {
   float a = clampf(along(p, S, E)), b = clampf(along(p, E, W), 0, 1.02f); V u = unit(E - S), f = fwd;
-  float ra = kind == 1 ? mix(.080f, .047f, step01(.05f, .62f, a)) : mix(.068f, .056f, a), rb = kind == 0 ? mix(.054f, .061f, step01(.3f, 1, b)) : kind == 1 ? mix(.046f, .036f, b) : mix(.054f, .046f, b);
-  float d1 = cone(p, S + V{-.012f, .012f, 0}, E, ra, ra), d2 = cone(p, E, W - f * .006f, rb, rb);
+  float ra = kind == 1 ? mix(.0655f, .046f, step01(.10f, .66f, a)) : kind == 2 ? mix(.0580f, .0520f, a) : mix(.0575f, .0545f, a), rb = kind == 0 ? mix(.054f, .061f, step01(.3f, 1, b)) : kind == 1 ? mix(.046f, .036f, b) : mix(.054f, .046f, b);
+  float d1 = cone(p, S + V{-.014f, .002f, -.002f}, E, ra, ra), d2 = cone(p, E, W - f * .006f, rb, rb);
   if (kind == 0) { V q = p - W; float drop = step01(.35f, 1.f, b); V c = E + f * (.25f * b) + V{0, -.018f * drop, 0}; float g = (std::hypot(dot(p - c, side_) / 1.0f, dot(p - c, up_) / (1 + .16f * drop)) - rb) * .74f; g = std::max(g, dot(q, f) - .004f + .012f * std::sin(std::atan2(dot(p - c, side_), dot(p - c, up_)) * 3)); d2 = std::max(g, -dot(p - E, f) - .02f); d2 = smin(d2, ball(p, E, .055f), .02f); }
   float d = smin(d1, d2, .020f);
   // cloth: long folds hanging from the shoulder, tight creases where the elbow bends
   float ang = std::atan2(dot(p - S, side_), dot(p - S, cross(u, side_))); float inner = clampf(dot(unit(p - E), unit(unit(S - E) + unit(W - E))) * .5f + .5f);
-  float cr = std::exp(-sq(len(p - E) / .075f)) * inner; d += .0058f * cr * std::sin(dot(p - E, unit(unit(E - S) - unit(W - E))) * 175 + 2.2f * noise(p * 22));
-  float am = kind == 2 ? .3f : 1; d += am * (.0036f * std::sin(ang * 5 + a * 7 + 3 * noise(p * 9)) * step01(.05f, .4f, a) * (1 - cr) + .0055f * fbm({p.x * 16, p.y * 9, p.z * 16}, 3));
-  if (kind == 1 && a < .55f) d += .0052f * std::pow(std::fabs(std::sin(ang * 5)), .6f) * step01(.55f, .30f, a) * step01(-.05f, .08f, a) - .002f; // gathered into bands
-  if (kind == 0) { V q = p - W; float x = dot(q, f); float in = (std::hypot(dot(p - (E + f * (.25f * b) + V{0, -.018f * step01(.35f, 1.f, b), 0}), side_), dot(p - (E + f * (.25f * b) + V{0, -.018f * step01(.35f, 1.f, b), 0}), up_) / (1 + .16f * step01(.35f, 1.f, b))) - (rb - .0055f)) * .74f; if (x > -.10f) d = smax(d, -std::max(in, -.10f - x), .003f); }
+  float cr = std::exp(-sq(len(p - E) / .075f)) * inner; d += .0085f * cr * pleat(dot(p - E, unit(unit(E - S) - unit(W - E))) * 205 + 3.0f * noise(p * 18));
+  float am = kind == 2 ? .3f : 1; d += am * (.0098f * pleat(ang * 4 + a * 9 + 3.4f * noise(p * 8)) * step01(.02f, .35f, a) * (1 - cr) * step01(.52f, .30f, b) + .0085f * step01(.05f, .35f, b) * step01(.50f, .34f, b) * pleat(b * 19 + ang * 1.5f + 4 * noise(p * 11)) * (1 - cr) + .0042f * fbm({p.x * 16, p.y * 9, p.z * 16}, 3));
+  if (kind == 1 && a < .55f) d += .0072f * pleat(ang * 11 + 1.5f * noise(p * 14)) * step01(.56f, .30f, a) * step01(-.02f, .10f, a) - .0015f; // gathered into bands
+  if (kind == 0) { V q = p - W; float x = dot(q, f); float in = (std::hypot(dot(p - (E + f * (.25f * b) + V{0, -.018f * step01(.35f, 1.f, b), 0}), side_), dot(p - (E + f * (.25f * b) + V{0, -.018f * step01(.35f, 1.f, b), 0}), up_) / (1 + .16f * step01(.35f, 1.f, b))) - (rb - .0068f)) * .74f; if (x > -.10f) d = smax(d, -std::max(in, -.10f - x), .003f); }
   else { V q = p - W; d = smax(d, dot(q, f) - .002f, .004f); }
   return d * .85f;
 }
@@ -193,21 +195,23 @@ static float torso(V p, const Build &b) {
   float r = std::pow(std::pow(m.x / W0, 2.35f) + std::pow(std::fabs(p.z - c.z) / Z, 2.35f), 1 / 2.35f); float d = (r - 1) * std::min(W0, Z) * .9f; d = std::max(d, y - 1.42f);
   d = smin(d, egg(p, {0, .90f, .055f}, {.140f, .125f, .075f + .10f * b.belly}), .05f);
   if (b.chest > 0) d = smin(d, egg(m, {.052f, 1.115f, .062f}, {.080f, .082f, .040f + .034f * b.chest}), .055f);
-  d = smin(d, egg(m, {.150f, 1.225f, -.012f}, {.066f, .050f, .066f}), .035f); // shoulders
+  d = smin(d, cone(m, {.050f, 1.292f, -.030f}, {.158f, 1.232f, -.016f}, .036f, .0455f), .030f); // the slope from the neck, and the point of the shoulder
+  d = smin(d, egg(m, {.092f, 1.150f, -.092f}, {.062f, .078f, .030f}), .04f); // shoulder blades
   // lap and knees under the cloth
   float leg = cone(m, {.085f, .745f, .02f}, {.135f, .725f, .43f}, .098f, .074f); leg = smin(leg, cone(m, {.135f, .700f, .435f}, {.150f, .10f, .46f}, .076f, .085f), .05f);
   d = smin(d, leg, .07f); d = smin(d, box(p, {0, .43f, .33f}, {.15f, .27f, .13f}, .08f), .09f);
   // folds: hanging from the shoulders, gathered at the belt, spread over the knees
   float ang = std::atan2(p.x, p.z + .02f), up = step01(.92f, 1.00f, y), low = 1 - step01(.80f, .90f, y);
-  float s = b.seed; d += up * step01(1.24f, 1.12f, y) * .0075f * std::sin(ang * 11 + 2.6f * noise({ang * 2, y * 5, s}) + y * 4) * (.55f + .45f * noise({ang * 3, y * 3, s + 5}));
-  d += low * .012f * std::sin(m.x * 62 + 4 * noise({p.x * 7, p.y * 4, p.z * 4 + s})) * step01(.36f, .52f, p.z + (.8f - y)) ; d += .009f * fbm({p.x * 11, y * 7, p.z * 11 + s}, 3);
-  d += .006f * std::exp(-sq((y - .912f) / .03f)) * std::sin(ang * 26 + s);
+  float s = b.seed; d += up * step01(1.265f, 1.175f, y) * .0185f * pleat(ang * 14 + 4.2f * noise({ang * 1.6f, y * 4, s}) + y * 4) * (.60f + .55f * noise({ang * 3, y * 3, s + 5}));
+  d += up * .0095f * pleat((m.x * .9f + y) * 68 + 3 * noise({p.x * 9, y * 9, p.z * 9 + s})) * step01(1.02f, 1.14f, y) * step01(1.25f, 1.20f, y) * step01(.05f, .12f, m.x) * step01(-.02f, .04f, p.z); // pulled from the armpit to the breastbone
+  d += low * .015f * pleat(m.x * 66 + 4.5f * noise({p.x * 6, p.y * 4, p.z * 4 + s})) * step01(.36f, .52f, p.z + (.8f - y)) ; d += .009f * fbm({p.x * 11, y * 7, p.z * 11 + s}, 3);
+  d += .0130f * std::exp(-sq((y - .935f) / .065f)) * pleat(ang * 21 + 2 * noise({ang * 3, s, y * 9})); // gathered in by the belt
   return d * .8f;
 }
 static float beltAt(float ang) { return .905f + .012f * std::cos(ang); }
 static float belt(V p, const Build &b) { float a = std::atan2(p.x, p.z); return std::max(torso(p, b) - .0075f, std::fabs(p.y - beltAt(a)) - .021f) * .9f; }
-static void body(const std::string &g, Build b, int tris = 7600) {
-  add(g, 1, .0062f, tris, {-.30f, 0, -.22f}, {.30f, 1.40f, .60f}, [=](V p) {
+static void body(const std::string &g, Build b, int tris = 9200) {
+  add(g, 1, .0054f, tris, {-.30f, 0, -.22f}, {.30f, 1.40f, .60f}, [=](V p) {
     float d = torso(p, b); float n = p.y - b.neck + .055f * clampf((p.z + .02f) * 9, -.35f, 1.f) * (1 + b.open); d = smax(d, n, .008f); // neck opening
     V m = flip(p); d = smax(d, -cone(m, S + V{-.004f, .004f, 0}, E, .040f, .040f), .012f); return d; }, bodyRig);
   add(g, 5, .0046f, 1000, {-.24f, .86f, -.20f}, {.24f, .95f, .24f}, [=](V p) { return belt(p, b); }, bodyRig);
@@ -217,20 +221,20 @@ static void body(const std::string &g, Build b, int tris = 7600) {
 static float mantle(V p, const Build &b, float len_, float thick, float k) {
   V m = flip(p); float d = smin(torso(p, b), cone(m, S + V{-.01f, .006f, 0}, S + (E - S) * .62f, .078f, .084f), .05f) - thick;
   float a = std::atan2(p.x, p.z), hem = 1.235f - len_ + .012f * std::cos(a * 9 + b.seed) - .02f * std::cos(a); float down = clampf((1.24f - p.y) / .3f);
-  d -= down * .022f; d += (.0085f * down + .001f) * std::sin(a * 13 + 2.4f * noise({a * 2, p.y * 6, b.seed}) * k) + .006f * fbm(p * 13, 3);
+  d -= down * .022f; d += (.0150f * down + .001f) * pleat(a * 12 + 3.0f * noise({a * 2, p.y * 6, b.seed}) * k) + .0045f * fbm(p * 13, 3);
   float in = d + .0085f; d = std::max(d, hem - p.y); return smax(d, -std::max(in, p.y - hem - .05f), .004f) * .72f;
 }
 static Skin mantleRig(V p) { Skin s = bodyRig(p); float x = std::fabs(p.x); if (x > .10f && p.y > .95f) { float t = step01(.10f, .22f, x) * .9f; s = two(CHEST, p.x > 0 ? UPPER : UPPER + 64, t); } return s; }
 
 static void collarFur(const std::string &g, const Build &b) {
-  add(g, 11, .0042f, 3600, {-.27f, 1.05f, -.18f}, {.27f, 1.38f, .20f}, [=](V p) { V m = flip(p); Tube t({{.060f, 1.345f, -.075f}, {.092f, 1.325f, -.020f}, {.098f, 1.268f, .070f}, {.072f, 1.175f, .128f}, {.052f, 1.08f, .140f}}, {.034f, .044f, .042f, .036f, .030f}, 6); float d = t(m); d = smin(d, rod(p, {-.06f, 1.345f, -.078f}, {.06f, 1.345f, -.078f}, .036f), .03f); d = smin(d, cone(m, {.07f, 1.315f, -.03f}, {.185f, 1.285f, -.02f}, .044f, .040f), .03f); d += .010f * noise(p * 95) + .0065f * noise({p.x * 210, p.y * 90, p.z * 210}); (void)b; return d * .55f; }, mantleRig);
+  add(g, 11, .0040f, 5200, {-.27f, 1.05f, -.18f}, {.27f, 1.38f, .20f}, [=](V p) { V m = flip(p); Tube t({{.060f, 1.345f, -.075f}, {.092f, 1.325f, -.020f}, {.098f, 1.268f, .070f}, {.072f, 1.175f, .128f}, {.052f, 1.08f, .140f}}, {.034f, .044f, .042f, .036f, .030f}, 6); float d = t(m); d = smin(d, rod(p, {-.06f, 1.345f, -.078f}, {.06f, 1.345f, -.078f}, .036f), .03f); d = smin(d, cone(m, {.07f, 1.315f, -.03f}, {.185f, 1.285f, -.02f}, .044f, .040f), .03f); d += .0085f * noise(p * 46) + .0050f * noise({p.x * 105, p.y * 60, p.z * 105}); (void)b; return d * .55f; }, mantleRig);
 }
 static void hood(const std::string &g, const Face &f, const Build &b, bool up) {
-  if (up) add(g, 2, .0038f, 11000, {-.25f, 1.16f, -.24f}, {.25f, 1.66f, .22f}, [=](V p) {
+  if (up) add(g, 2, .0038f, 11000, {-.25f, 1.10f, -.24f}, {.25f, 1.66f, .22f}, [=](V p) {
     V q = p - HC; float d = egg(q, {0, .020f, -.030f}, {.112f, .128f, .135f}); d = smin(d, cone(q, {0, .070f, -.10f}, {0, .035f, -.185f}, .060f, .020f), .06f); // a point at the back
-    d = smin(d, cone(q, {0, -.06f, -.02f}, {0, -.195f, -.018f}, .100f, .125f), .05f); V m = flip(q); d = smin(d, egg(m, {.10f, -.225f, -.015f}, {.105f, .055f, .100f}), .06f); d = smin(d, egg(q, {0, -.225f, .040f}, {.120f, .060f, .100f}), .05f);
-    float a = std::atan2(q.x, q.z), y = q.y; d += .006f * std::sin(a * 9 + y * 26 + 3 * noise(p * 11)) * step01(-.02f, -.12f, y) + .0045f * std::sin((q.z + y * .5f) * 90 + 2 * noise(p * 9)) * step01(.03f, -.05f, q.z) + .0045f * fbm(p * 17, 3);
-    float hem = -.262f + .010f * std::cos(a * 7); d = std::max(d, hem - y); float in = d + .0100f; d = smax(d, -std::max(in, hem - .02f - y), .003f);
+    d = smin(d, cone(q, {0, -.06f, -.02f}, {0, -.195f, -.018f}, .100f, .125f), .05f); V m = flip(q); d = smin(d, cone(m, {.035f, -.165f, -.020f}, {.150f, -.212f, -.022f}, .070f, .072f), .05f); d = smin(d, egg(q, {0, -.222f, .012f}, {.150f, .090f, .094f}), .06f);
+    float a = std::atan2(q.x, q.z), y = q.y; d += .0125f * pleat(a * 8 + 1.8f * noise({a * 1.5f, y * 4, 4})) * step01(-.05f, -.21f, y) + .0050f * pleat((q.z * .8f + y) * 84 + 3 * noise(p * 9)) * step01(.05f, -.04f, q.z) * step01(-.16f, -.08f, y) + .0060f * pleat(y * 120 + 2.5f * noise(p * 10)) * step01(-.10f, -.125f, y) * step01(-.18f, -.15f, y) + .0035f * fbm(p * 17, 3);
+    float hem = -.262f - .044f * sq(clampf(std::cos(a))); d = std::max(d, hem - y); float in = d + .0100f; d = smax(d, -std::max(in, hem - .02f - y), .003f);
     float gap = egg(q, {0, .000f, .115f}, {.077f, .112f, .125f}); d = smax(d, -gap, .008f); return d * .7f; }, onHeadFall);
   else add(g, 2, .0042f, 4600, {-.24f, 1.14f, -.24f}, {.24f, 1.42f, .20f}, [=](V p) {
     V m = flip(p); Tube t({{.0f, 1.345f, -.105f}, {.070f, 1.342f, -.080f}, {.105f, 1.318f, -.012f}, {.085f, 1.272f, .070f}, {.0f, 1.215f, .118f}}, {.040f, .038f, .032f, .028f, .026f}, 7); float d = t(m);
@@ -250,36 +254,36 @@ void people() {
   add("coat", 13, .0030f, 900, {-.09f, 1.28f, -.12f}, {.09f, 1.38f, .11f}, [](V p) { float a = std::atan2(p.x, p.z + .020f), r = std::hypot(p.x, p.z + .020f), y = p.y - 1.335f + .022f * std::cos(a); return std::max(shell(r - .071f - .25f * std::max(0.f, y) - .0035f * std::sin(a * 17), .0026f), std::fabs(y) - .020f) * .8f; }, [](V) { return two(CHEST, NECK, .5f); });
   add("gown", 4, .0021f, 900, {-.10f, 1.17f, -.02f}, {.10f, 1.32f, .16f}, [=](V p) { float d = 1e9; for (int i = -9; i <= 9; i++) { float t = i / 9.f, x = .072f * std::sin(t * 1.45f), y = 1.215f + .078f * t * t, z = 0, a = .02f, c = .2f; for (int k = 0; k < 10; k++) { z = (a + c) / 2; (std::min(torso({x, y, z}, gown), std::hypot(x, z + .02f) - .06f) < 0 ? a : c) = z; } d = std::min(d, ball(p, {x, y, z + .002f}, i == 0 ? .0085f : .0043f)); if (i == 0) d = std::min(d, egg(p, {0, y - .017f, z + .002f}, {.0065f, .011f, .005f})); } return d; }, bodyRig); // necklace
   // ---- ten heads. Who sits behind which face is decided by seat order alone.
-  { Face f; f.age = 1; f.nose = 1.10f; f.bridge = .0020f; f.cheek = 1.1f; f.jaw = .95f; f.eyes = .88f; std::string g = "p0"; head(g, f, 1.7f, -.2f); Hair h; h.lift = .010f; h.front = .098f; h.side = -.004f; h.size = .0026f; hairCap(g, f, h); // the old scholar: white hair to the shoulders, long beard
+  { Face f; f.age = 1; f.nose = 1.24f; f.bridge = .0046f; f.cheek = 1.3f; f.jaw = .90f; f.eyes = .88f; f.brow = 1.25f; std::string g = "p0"; head(g, f, 1.7f, -.2f); Hair h; h.lift = .010f; h.front = .098f; h.side = -.004f; h.size = .0026f; hairCap(g, f, h); // the old scholar: white hair to the shoulders, long beard
     std::vector<Tube> L; for (int s = -1; s <= 1; s += 2) for (int i = 0; i < 4; i++) { float a = 1.45f + i * .42f; V r = {s * .082f * std::sin(a), .0f, .092f * std::cos(a) - .016f}; L.push_back(Tube({HC + V{r.x * .92f, .012f, r.z * .92f}, HC + V{r.x * 1.12f, -.045f, r.z * 1.12f}, HC + V{r.x * 1.18f, -.105f, r.z * 1.18f}, HC + V{r.x * 1.34f, -.165f, r.z * 1.2f}}, {.016f, .024f, .023f, .010f}, 6)); }
     add(g, 3, .0030f, 4200, HC + V{-.15f, -.20f, -.17f}, HC + V{.15f, .05f, .08f}, [=](V p) { float d = 1e9; for (size_t i = 0; i < L.size(); i++) d = smin(d, lock(p, L[i], 1, .0017f, i), .012f); return d; }, onHeadFall); beard(g, f, .165f, 1.1f, 1); hood(g, f, robe, false); }
-  { Face f; f.wide = .94f; f.jaw = .86f; f.chin = .85f; f.nose = .84f; f.brow = .45f; f.lips = 1.10f; f.neck = .80f; f.eyes = 1.16f; std::string g = "p1"; head(g, f, .75f); Hair h; h.lift = .0105f; h.front = .066f; h.side = -.006f; h.size = .0018f; hairCap(g, f, h); // braids wound into a crown
+  { Face f; f.wide = .94f; f.jaw = .86f; f.chin = .92f; f.nose = .80f; f.brow = .45f; f.lips = 1.18f; f.neck = .80f; f.eyes = 1.16f; f.cheek = 1.12f; std::string g = "p1"; head(g, f, .75f); Hair h; h.lift = .0105f; h.front = .066f; h.side = -.006f; h.size = .0018f; hairCap(g, f, h); // braids wound into a crown
     add(g, 3, .0028f, 4200, HC + V{-.12f, -.02f, -.14f}, HC + V{.12f, .14f, .11f}, [=](V p) { V q = intoHead(p, f); q = turnX(q - V{0, .060f, -.012f}, -.16f); float a = std::atan2(q.x, q.z), R = 1 / std::sqrt(sq(std::sin(a) / .078f) + sq(std::cos(a) / .090f)), r = std::hypot(q.x, q.z) - R, d = 1e9; for (int k = 0; k < 3; k++) { float t = a * 14 + k * 2.0944f; float x = r - .0085f * std::sin(t), y = q.y - .0080f * std::sin(t * 2) - .004f; d = smin(d, (std::hypot(x, y) - .0088f), .002f); } return (d + .0011f * std::sin(a * 260 + q.y * 500 + r * 500)) * .55f; }, onHead);
     add(g, 3, .0030f, 1500, HC + V{-.10f, -.12f, -.17f}, HC + V{.10f, .03f, -.04f}, [=](V p) { V q = intoHead(p, f); return (egg(q, {0, -.040f, -.104f}, {.046f, .036f, .034f}) + .0022f * std::sin(std::atan2(q.y + .04f, q.x) * 3 + len(q - V{0, -.04f, -.104f}) * 420)) * .8f; }, onHead); }
-  { Face f; f.jaw = 1.05f; f.nose = 1.1f; f.eyes = .9f; f.cheek = 1.15f; f.age = .35f; std::string g = "p2"; head(g, f, 1.2f, .5f); hood(g, f, robe, true); beard(g, f, .012f, .2f, 0); } // hood up, short beard
-  { Face f; f.jaw = 1.12f; f.chin = 1.2f; f.brow = 1.35f; f.nose = 1.08f; f.bridge = .002f; f.neck = 1.12f; f.age = .3f; std::string g = "p3"; head(g, f, 1.4f, .6f); beard(g, f, .014f, .45f, 0); // the knight: a mail hood and collar
+  { Face f; f.jaw = 1.1f; f.nose = 1.26f; f.eyes = .9f; f.cheek = 1.15f; f.age = .35f; f.bridge = .0034f; f.brow = 1.35f; f.lips = 1.12f; std::string g = "p2"; head(g, f, 1.2f, .5f); hood(g, f, robe, true); beard(g, f, .012f, .2f, 0); } // hood up, short beard
+  { Face f; f.jaw = 1.16f; f.chin = 1.35f; f.brow = 1.5f; f.nose = 1.16f; f.bridge = .0010f; f.neck = 1.12f; f.age = .3f; std::string g = "p3"; head(g, f, 1.4f, .6f); beard(g, f, .014f, .45f, 0); // the knight: a mail hood and collar
     add(g, 15, .0032f, 8200, {-.24f, 1.15f, -.20f}, {.24f, 1.62f, .20f}, [=](V p) { V q = intoHead(p, f); float d = skull(q, f) - .013f; V w = p - HC; d = smin(d, cone(w, {0, -.05f, -.018f}, {0, -.175f, -.020f}, .082f, .100f), .035f); float m = mantle(p, broad, .035f, .010f, .4f); d = smin(d, m, .03f); d += .0030f * fbm(p * 19, 2) + .003f * std::sin(w.y * 85 + 2 * noise(p * 9)) * step01(-.05f, -.11f, w.y); float gap = egg(q, {0, -.018f, .105f}, {.0585f, .076f, .070f}); d = smax(d, -gap, .004f); float hem = 1.222f; return std::max(d, hem - p.y) * .75f; }, [](V p) { return p.y > HC.y - .11f ? onHead(p) : p.y > 1.27f ? two(NECK, CHEST, 1 - step01(1.25f, 1.34f, p.y)) : mantleRig(p); }); }
-  { Face f; f.wide = .95f; f.jaw = .9f; f.chin = .9f; f.nose = .92f; f.brow = .6f; f.neck = .85f; f.age = .5f; f.eyes = 1.05f; std::string g = "p4"; head(g, f, .7f); // linen wimple and a veil
+  { Face f; f.wide = .95f; f.jaw = .9f; f.chin = .9f; f.nose = 1.02f; f.brow = .6f; f.neck = .85f; f.age = .5f; f.eyes = 1.05f; f.bridge = .0030f; f.cheek = 1.25f; f.lips = .92f; std::string g = "p4"; head(g, f, .7f); // linen wimple and a veil
     add(g, 13, .0034f, 5200, HC + V{-.16f, -.26f, -.17f}, HC + V{.16f, .13f, .13f}, [=](V p) { V q = intoHead(p, f), w = p - HC; float d = skull(q, f) - .0060f; d = smin(d, cone(w, {0, -.07f, .004f}, {0, -.205f, .006f}, .066f, .092f), .035f); d = smin(d, egg(w, {0, -.225f, .040f}, {.112f, .035f, .092f}), .04f); float a = std::atan2(q.x, q.z); d += .0034f * std::sin(w.y * 130 + 2.5f * std::cos(a * 2) + 2 * noise(p * 14)) * step01(-.075f, -.12f, w.y); float gap = egg(q, {0, -.018f, .100f}, {.0535f, .0820f, .060f}); return smax(d, -gap, .004f) * .75f; }, onHeadFall);
     add(g, 2, .0036f, 9000, HC + V{-.20f, -.36f, -.20f}, HC + V{.20f, .14f, .10f}, [=](V p) { V q = intoHead(p, f), w = p - HC; float d = skull(q, f) - .017f; d = smin(d, egg(w, {0, .040f, -.030f}, {.098f, .092f, .100f}), .02f); float dn = clampf((-.02f - w.y) / .32f); float sh = (std::hypot(w.x / (.100f + .062f * dn), (w.z + .045f + .020f * dn) / (.082f + .030f * dn)) - 1) * .088f; d = smin(d, std::max(sh, w.y + .0f), .03f); float a = std::atan2(w.x, -w.z); d += (.002f + .009f * dn) * std::sin(a * 9 + 1.6f * noise({a * 2, w.y * 6, 2})) + .003f * fbm(p * 15, 2); float hem = -.335f + .008f * std::cos(a * 8); d = std::max(d, hem - w.y); float in = d + .0090f; d = smax(d, -std::max(in, hem - .02f - w.y), .003f); d = smax(d, std::min(w.z - .046f + .25f * std::max(0.f, w.y - .02f) - .12f * step01(.03f, .1f, w.y), 1.f) , .006f); return d * .7f; }, onHeadFall); }
-  { Face f; f.wide = .98f; f.jaw = .95f; f.nose = .95f; f.brow = .9f; f.lips = 1.1f; f.eyes = 1.1f; std::string g = "p5"; head(g, f, 1.0f); // young man, thick curls
+  { Face f; f.wide = .98f; f.jaw = .95f; f.nose = 1.2f; f.brow = .9f; f.lips = 1.38f; f.eyes = 1.1f; f.bridge = -.0022f; f.cheek = 1.15f; f.chin = .98f; std::string g = "p5"; head(g, f, 1.0f); // young man, thick curls
     std::vector<V> c; for (int i = 0; i < 110; i++) { float y = 1 - (i + .5f) / 110 * 1.42f, r = std::sqrt(std::max(0.f, 1 - y * y)), a = i * 2.39996f; V n = {r * std::sin(a), y, r * std::cos(a)}; V q = V{n.x * .083f, .034f + n.y * .094f, -.014f + n.z * .102f}; float line = mix(.062f, -.022f, step01(.028f, .062f, std::fabs(q.x))); if (q.z > .012f && q.y < line) continue; if (q.y < -.050f) continue; c.push_back(q); }
     add(g, 3, .0029f, 6800, HC + V{-.125f, -.085f, -.145f}, HC + V{.125f, .155f, .125f}, [=](V p) { V q = intoHead(p, f); float d = 1e9; for (size_t i = 0; i < c.size(); i++) { V w = q - c[i]; float l = len(w); if (l > .045f) { d = std::min(d, l - .02f); continue; } V n = unit(c[i] - V{0, .034f, -.014f}); float h = dot(w, n); V t = unit(cross(n, {.3f, 1, .2f})), b = cross(n, t); float a = std::atan2(dot(w, t), dot(w, b)), rr = std::sqrt(std::max(0.f, l * l - h * h)); d = smin(d, l - .0185f + .0030f * std::sin(a + rr * 640 + i) - .001f * std::sin(a * 9), .005f); } float s = skull(q, f) - .006f; float line = q.y - mix(.066f, -.010f, step01(.030f, .062f, std::fabs(q.x))); if (q.z > .0f) s = std::max(s, -line); return smin(d, std::max(s, -.05f - q.y), .006f) * .7f; }, onHead); }
-  { Face f; f.wide = 1.07f; f.jaw = 1.22f; f.chin = 1.1f; f.nose = 1.18f; f.cheek = 1.2f; f.neck = 1.25f; f.age = .6f; f.eyes = .92f; std::string g = "p6"; head(g, f, 1.5f, .1f); collarFur(g, stout); // bald, great moustache, fur collar and a chain
+  { Face f; f.wide = 1.07f; f.jaw = 1.26f; f.chin = 1.2f; f.nose = 1.36f; f.cheek = 1.2f; f.neck = 1.25f; f.age = .6f; f.eyes = .92f; f.bridge = .0008f; f.brow = 1.3f; std::string g = "p6"; head(g, f, 1.5f, .1f); collarFur(g, stout); // bald, great moustache, fur collar and a chain
     add(g, 3, .0021f, 1800, HC + V{-.085f, -.115f, .04f}, HC + V{.085f, -.03f, .135f}, [=](V p) { V m = flip(intoHead(p, f)); Tube t({{.001f, -.0480f, .0965f}, {.018f, -.0525f, .0940f}, {.038f, -.0660f, .0815f}, {.056f, -.0710f, .0690f}, {.063f, -.0580f, .0650f}}, {.0072f, .0098f, .0080f, .0048f, .0014f}, 7); return (t(m) + .0010f * std::sin(m.y * 900 + m.x * 500)) * .8f; }, onHead);
     add(g, 4, .0030f, 2600, {-.20f, .98f, -.02f}, {.20f, 1.28f, .27f}, [=](V p) { float d = 1e9; for (int i = -13; i <= 13; i++) { float t = i / 13.f, x = .135f * std::sin(t * 1.35f), y = 1.065f + .165f * std::pow(std::fabs(t), 1.8f), z = 0, a = .0f, c = .3f; for (int k = 0; k < 11; k++) { z = (a + c) / 2; (torso({x, y, z}, stout) < 0 ? a : c) = z; } z += .018f * clampf(std::fabs(x) / .05f) + .004f; V q = turnZ(p - V{x, y, z}, -t * 1.3f); float R = (i & 1) ? std::hypot(std::hypot(q.x, q.y * 1.3f) - .0098f, q.z) - .0030f : std::hypot(std::hypot(q.x, q.z * 1.3f) - .0085f, q.y) - .0030f; d = std::min(d, R * .8f); if (i == 0) d = std::min(d, std::max(std::hypot(p.x, p.y - y + .026f) - .022f, std::fabs(p.z - z - .002f) - .004f) + .0014f * std::cos(std::atan2(p.x, p.y - y + .026f) * 8)); } return d; }, bodyRig); }
-  { Face f; f.wide = .93f; f.jaw = .84f; f.chin = .9f; f.nose = .88f; f.brow = .5f; f.lips = 1.18f; f.neck = .8f; f.eyes = 1.14f; f.cheek = 1.08f; std::string g = "p7"; head(g, f, .8f, .1f); Hair h; h.lift = .013f; h.front = .070f; h.side = .012f; h.size = .0020f; h.back = -.09f; hairCap(g, f, h); // long dark hair and a circlet
+  { Face f; f.wide = .93f; f.jaw = .84f; f.chin = .9f; f.nose = .90f; f.brow = .5f; f.lips = 1.25f; f.neck = .8f; f.eyes = 1.14f; f.cheek = 1.25f; f.bridge = .0016f; std::string g = "p7"; head(g, f, .8f, .1f); Hair h; h.lift = .013f; h.front = .070f; h.side = .012f; h.size = .0020f; h.back = -.09f; hairCap(g, f, h); // long dark hair and a circlet
     std::vector<Tube> L; for (int s = -1; s <= 1; s += 2) for (int i = 0; i < 6; i++) { float a = 1.05f + i * .40f; V r = {s * .080f * std::sin(a), 0, .088f * std::cos(a) - .016f}; float out = i < 1 ? 1.0f : 1.05f; L.push_back(Tube({HC + V{r.x * .95f, .045f, r.z * .95f}, HC + V{r.x * 1.10f, -.030f, r.z * 1.02f}, HC + V{r.x * 1.12f * out, -.110f, r.z * 1.05f - .004f}, HC + V{r.x * (i < 2 ? 1.45f : 1.5f), -.215f, r.z * 1.15f + (i < 2 ? .055f : -.022f)}, HC + V{r.x * (i < 2 ? 1.30f : 1.4f), -.345f, r.z * 1.1f + (i < 2 ? .105f : -.045f)}}, {.014f, .023f, .024f, .023f, .008f}, 6)); }
     add(g, 3, .0032f, 9000, HC + V{-.18f, -.37f, -.20f}, HC + V{.18f, .08f, .14f}, [=](V p) { float d = 1e9; for (size_t i = 0; i < L.size(); i++) d = smin(d, lock(p, L[i], 1, .0016f, i), .014f); return d; }, onHeadFall);
     add(g, 4, .0022f, 1100, HC + V{-.10f, .02f, -.13f}, HC + V{.10f, .085f, .115f}, [=](V p) { V q = intoHead(p, f); V t = turnX(q - V{0, .048f, 0}, .10f); float d = std::max(std::fabs(skull(q, f) - .0150f) - .0022f, std::fabs(t.y) - .0050f); float c = std::max(std::fabs(skull(q, f) - .0155f) - .0030f, slab(std::hypot(q.x, (t.y - .008f) * .7f) - .010f, 0, 1)); return std::min(d, q.z > 0 ? c : 1.f) * .8f; }, onHead); }
-  { Face f; f.wide = 1.0f; f.jaw = 1.05f; f.nose = 1.0f; f.bridge = .002f; f.brow = 1.1f; f.cheek = 1.2f; std::string g = "p8"; head(g, f, 1.3f); beard(g, f, .055f, 1.0f, .3f); Hair h; h.lift = .012f; h.front = .060f; h.side = -.030f; h.back = -.10f; h.size = .0026f; hairCap(g, f, h); // the hunter: felt cap, feather, red beard
+  { Face f; f.wide = 1.0f; f.jaw = 1.05f; f.nose = 1.14f; f.bridge = -.0010f; f.brow = 1.1f; f.cheek = 1.35f; f.chin = 1.1f; std::string g = "p8"; head(g, f, 1.3f); beard(g, f, .055f, 1.0f, .3f); Hair h; h.lift = .012f; h.front = .060f; h.side = -.030f; h.back = -.10f; h.size = .0026f; hairCap(g, f, h); // the hunter: felt cap, feather, red beard
     add(g, 2, .0032f, 3600, HC + V{-.14f, .015f, -.18f}, HC + V{.14f, .19f, .19f}, [=](V p) { V q = turnX(intoHead(p, f) - V{0, .055f, -.010f}, .10f); float a = std::atan2(q.x, q.z), R = 1 / std::sqrt(sq(std::sin(a) / .088f) + sq(std::cos(a) / .104f)), r = std::hypot(q.x, q.z); float d = std::max(egg(q, {0, .010f, -.004f}, {.093f, .098f, .107f}), -q.y); d = smax(d, -egg(q, {0, .110f, .010f}, {.020f, .030f, .075f}), .022f); float br = std::max(std::fabs(q.y - .004f - .55f * std::max(0.f, r - R) * (.45f - .85f * std::cos(a))) - .0034f, std::max(R - .010f - r, r - R - .030f - .034f * std::pow(clampf(std::cos(a)), 2.f))); d = smin(d, br, .008f); d += .0022f * fbm(p * 24, 2); return d * .7f; }, onHead);
     add(g, 5, .0030f, 700, HC + V{-.12f, .03f, -.14f}, HC + V{.12f, .10f, .13f}, [=](V p) { V q = turnX(intoHead(p, f) - V{0, .055f, -.010f}, .10f); return std::max(std::fabs(egg(q, {0, .010f, -.004f}, {.093f, .098f, .107f}) - .003f) - .0025f, std::fabs(q.y - .019f) - .0085f) * .9f; }, onHead);
     add(g, 16, .0026f, 1000, HC + V{.02f, .05f, -.26f}, HC + V{.16f, .25f, .03f}, [=](V p) { V q = p - HC; Tube t({{.088f, .070f, .010f}, {.100f, .125f, -.050f}, {.104f, .165f, -.125f}, {.092f, .175f, -.215f}}, {.001f, .001f}, 8); float s = 0; float d = t(q, &s); float w = .020f * std::pow(std::sin(clampf(s * .92f + .08f) * PI), .6f) * (1 + .12f * std::sin(s * 95)); V n = unit(V{1, .1f, .05f}); float h = dot(q - V{.098f, .12f, -.05f}, n); return std::min(std::max(d - w, std::fabs(h - .02f * noise(q * 14)) - .0022f), d - .0012f) * .7f; }, onHead); }
-  { Face f; f.wide = .97f; f.jaw = .95f; f.nose = 1.02f; f.brow = .6f; f.age = .9f; f.neck = .85f; f.cheek = 1.1f; f.eyes = .98f; f.lips = .85f; std::string g = "p9"; head(g, f, .7f, -.1f); Hair h; h.lift = .011f; h.front = .072f; h.side = -.010f; h.size = .0022f; h.back = -.085f; hairCap(g, f, h); // grey bun with two pins, and a shawl
+  { Face f; f.wide = .97f; f.jaw = .90f; f.nose = 1.18f; f.brow = .6f; f.age = 1.0f; f.neck = .85f; f.cheek = 1.35f; f.eyes = .98f; f.lips = .80f; f.bridge = .0040f; std::string g = "p9"; head(g, f, .7f, -.1f); Hair h; h.lift = .011f; h.front = .072f; h.side = -.010f; h.size = .0022f; h.back = -.085f; hairCap(g, f, h); // grey bun with two pins, and a shawl
     add(g, 3, .0028f, 2200, HC + V{-.07f, .03f, -.17f}, HC + V{.07f, .17f, -.02f}, [=](V p) { V q = intoHead(p, f) - V{0, .100f, -.080f}; float a = std::atan2(q.x, q.y); return (egg(q, {0, 0, 0}, {.046f, .043f, .040f}) + .0026f * std::sin(a * 2 + len(q) * 40 + q.z * 260)) * .8f; }, onHead);
     add(g, 4, .0020f, 500, HC + V{-.10f, .05f, -.16f}, HC + V{.10f, .20f, -.02f}, [=](V p) { V q = p - HC - V{0, .100f, -.080f}; float d = 1e9; for (int s = -1; s <= 1; s += 2) { V a = {s * -.055f, -.030f, -.01f}, b = {s * .062f, .050f, .006f}; d = std::min(d, std::min(rod(q, a, b, .0020f), ball(q, b, .0068f))); } return d; }, onHead);
-    add(g, 2, .0050f, 5200, {-.30f, .90f, -.24f}, {.30f, 1.40f, .24f}, [=](V p) { float d = mantle(p, gown, .27f, .016f, 1.3f); V m = flip(p); Tube t({{.0f, 1.330f, -.095f}, {.075f, 1.318f, -.065f}, {.105f, 1.27f, .010f}, {.080f, 1.19f, .095f}, {.030f, 1.09f, .135f}}, {.026f, .026f, .024f, .024f, .028f}, 6); d = smin(d, t(m) * .8f, .02f); d += .004f * std::sin((p.x + p.y) * 120 + 3 * noise(p * 10)) * step01(1.33f, 1.2f, p.y); return d * .75f; }, mantleRig); }
+    add(g, 2, .0050f, 5200, {-.30f, .90f, -.24f}, {.30f, 1.40f, .24f}, [=](V p) { float d = mantle(p, gown, .27f, .0065f, .9f); V m = flip(p); Tube t({{.0f, 1.330f, -.095f}, {.075f, 1.318f, -.065f}, {.105f, 1.27f, .010f}, {.080f, 1.19f, .095f}, {.030f, 1.09f, .135f}}, {.026f, .026f, .024f, .024f, .028f}, 6); d = smin(d, t(m) * .8f, .02f); d += .004f * std::sin((p.x + p.y) * 120 + 3 * noise(p * 10)) * step01(1.33f, 1.2f, p.y); return d * .75f; }, mantleRig); }
   // cloaks some of the bodies wear
   add("cloak", 2, .0050f, 5200, {-.30f, .96f, -.24f}, {.30f, 1.36f, .24f}, [=](V p) { return smax(smax(mantle(p, broad, .165f, .021f, 1), -box(p, {0, 1.12f, .22f}, {.095f + .62f * clampf(1.30f - p.y, 0, .3f), .4f, .16f}, .02f), .01f), -box(p, {0, 1.03f, .25f}, {.5f, .178f, .20f}, .03f), .012f); }, mantleRig);
   add("cloak", 4, .0026f, 500, {-.13f, 1.18f, .05f}, {.13f, 1.29f, .18f}, [=](V p) { V m = flip(p); float z = 0, a = 0, c = .2f; for (int k = 0; k < 11; k++) { z = (a + c) / 2; (torso({.076f, 1.232f, z}, broad) - .014f < 0 ? a : c) = z; } V q = m - V{.076f, 1.232f, z + .004f}; float d = std::max(std::hypot(q.x, q.y) - .017f, std::fabs(q.z) - .006f) + .0016f * std::cos(std::atan2(q.x, q.y) * 8); Tube t({{0, 1.216f, z + .020f}, {.04f, 1.220f, z + .016f}, {.076f, 1.232f, z + .006f}}, {.0032f, .0032f}, 6); return std::min(d, t(m)); }, bodyRig);

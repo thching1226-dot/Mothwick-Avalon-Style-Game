@@ -3,6 +3,7 @@ import sys, os
 import numpy as np
 from synth import *
 import synth
+from players import * # real instruments; leave this line out to hear the made-up ones
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'public', 'sound'); PAD = .5
 R = np.random.default_rng(8)
@@ -67,6 +68,7 @@ def ballot():
         root = ['D2', 'D2', 'D2', 'D2', 'Eb2', 'Eb2', 'D2', 'D2', 'F2', 'F2', 'Eb2', 'Eb2', 'D2', 'D2', 'C#2', 'C#2'][i]
         x.add(strings(m(root), 4 * b * .97, .25, .3, 5, .22 + .2 * k), at, .13 + .06 * k, 0, .3)
         if i % 2 == 0 and i >= 4: x.add(strings(m(root) + [24, 27, 22, 26, 25, 23][(i - 4) // 2] - (0 if i < 12 else 0), 8 * b * .95, 1.6, .6, 5, .25, 9), at, .035 + .04 * k, .3, .6)
+    for at, n, d in ((32, 'A3', 3), (35, 'Bb3', 1), (36, 'A3', 2), (38, 'F3', 2), (40, 'G3', 3), (43, 'Bb3', 1), (44, 'G3', 4), (48, 'A3', 1.5), (49.5, 'Bb3', .5), (50, 'D4', 2), (52, 'C#4', 1), (53, 'Bb3', 1), (54, 'A3', 2), (56, 'E3', 3), (59, 'G3', 1), (60, 'C#3', 3.6)): x.add(strings(m(n), d * b * .98, .09, .3, 4, .45), at * b + human(.01), .15, -.25, .45) # one cello, asking
     for at in (0, 32): x.add(bell(hz(m('D4')), 7, .8, .7), at * b, .20, -.3, .8)
     return x, .058
 

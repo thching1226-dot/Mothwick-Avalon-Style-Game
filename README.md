@@ -117,12 +117,14 @@ There is a different piece of music for waiting, looking at your card, talking i
 - `art/` holds the Python scripts that paint the stained glass. You only need them to change the pictures: `pip install numpy scipy opencv-python`, then run `python art/roles.py`, `python art/chapel.py`, `python art/scene.py`. `art/parchment.py`, `art/seals.py` and `art/bricks.py` make the parchment, the wax seals and the brick wall.
 - `art/gatehouse.py` draws the castle and films the walk in (it needs `g++` and `ffmpeg`, and about an hour for both films). The commands are at the top of the file.
 - `art/films.py` films the scenes for phones into `public/film/`. Run it again after changing `films.js`, `gl.js` or `physics.js`, and add one to `TAKE` in `clips.js` (needs `ffmpeg` and `pip install playwright`).
-- `sound/` holds the Python scripts that make every instrument, piece and effect from scratch. Run `python sound/music.py` and `python sound/effects.py` (needs `ffmpeg`).
+- `sound/` holds the score and the effects. `music.py` is every note of the music, `players.py` is who plays it (recordings of real instruments), and `synth.py` makes the glass, wind and effects from scratch. Run `python sound/music.py` and `python sound/effects.py` (needs `ffmpeg`, `fluidsynth`, `fluid-soundfont-gm` and `pyfluidsynth`).
 
 Roles stay on the server. Each phone is sent only its own card, so nobody can cheat by looking at the page's code.
 
 Run the tests with `npm test`. They include checks of the physics against known answers, like free fall, terminal speed and energy never increasing, and that nothing shakes when it should be still. In the hall, they check that cups are held and not worn, that people drink by bending the elbow, that no shoulder, elbow or wrist goes further than a real one can, that a foot on the floor stays where it was put, that no hand goes into the table or another arm, and that two devices show the same scene.
 
 ## Credits
+
+The music was written for the game. Its lute, strings, choir, recorder, organ, bells and drums are played from the Fluid (R3) General MIDI sound set, copyright © 2000–2002, 2008 Frank Wen, released under the MIT licence.
 
 Fonts are [Grenze Gotisch](https://fonts.google.com/specimen/Grenze+Gotisch), [Alegreya Sans](https://fonts.google.com/specimen/Alegreya+Sans) and [Meddon](https://fonts.google.com/specimen/Meddon), all under the SIL Open Font License (texts in `public/fonts`). All artwork, music and sound effects were made for this game. QR codes are drawn by [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator), MIT licence.

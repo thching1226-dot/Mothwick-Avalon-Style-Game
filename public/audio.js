@@ -24,7 +24,7 @@ export function limit(c, to) {
   return pre;
 }
 
-const RECORDED = { effects: 3 }; // go up by one when a sound file changes, so that no phone plays an old copy
+const RECORDED = { effects: 3 }, MUSIC = 2; // go up by one when a sound file changes, so that no phone plays an old copy
 export class Sound {
   constructor() {
     try { this.prefs = JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { this.prefs = {}; }
@@ -88,7 +88,7 @@ export class Sound {
 
   async load(name) {
     if (!this.buffers.has(name)) {
-      this.buffers.set(name, fetch(`/sound/${name}.mp3${RECORDED[name] ? `?${RECORDED[name]}` : ''}`).then((r) => { if (!r.ok) throw new Error(name); return r.arrayBuffer(); }).then((a) => this.ctx.decodeAudioData(a)).catch((e) => { this.buffers.delete(name); throw e; }));
+      this.buffers.set(name, fetch(`/sound/${name}.mp3?${RECORDED[name] ?? MUSIC}`).then((r) => { if (!r.ok) throw new Error(name); return r.arrayBuffer(); }).then((a) => this.ctx.decodeAudioData(a)).catch((e) => { this.buffers.delete(name); throw e; }));
       // decoded music is large, so keep only the last few pieces
       const held = [...this.buffers.keys()].filter((k) => k !== 'effects');
       if (held.length > 4) this.buffers.delete(held.find((k) => k !== name && k !== this.want));

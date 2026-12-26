@@ -124,7 +124,7 @@ const PROGRAMS = {
   solid: [`${SKINNED} out vec3 vP, vN, vB, vBN; out vec2 vX; flat out int vMat;
 void main() { vec3 p, n; pose(p, n); vP = p; vN = n; vB = vB0; vBN = vN0; vX = aX; vMat = int(aS.x); gl_Position = uVP * vec4(p, 1.); }`, `${COMMON}${SHADE}
 in vec3 vP, vN, vB, vBN; in vec2 vX; flat in int vMat; out vec4 o;
-uniform vec3 uPal[8]; uniform float uFade, uGrow, uEmblem, uGlow, uLid; uniform vec3 uTint, uLook[2]; uniform vec2 uPattern; uniform mat4 uM; uniform vec4 uHead, uBrow; // brow: how thick, how slanted, hairline front and side
+uniform vec3 uLo, uSize; uniform vec3 uPal[8]; uniform float uFade, uGrow, uEmblem, uGlow, uLid; uniform vec3 uTint, uLook[2]; uniform vec2 uPattern; uniform mat4 uM; uniform vec4 uHead, uBrow; // brow: how thick, how slanted, hairline front and side
 uniform int uRow;
 // A face, painted on the sculpture: brows, lashes, lips, stubble, the hair that thins into skin.
 void paint(inout Look k, inout vec2 bump) {
@@ -143,6 +143,11 @@ void paint(inout Look k, inout vec2 bump) {
   // stubble, and hair thinning into the skin at its edge
   float beard = smoothstep(-.028, -.050, m.y) * smoothstep(-.02, .02, q.z) * (1. - lip) * smoothstep(-.122, -.100, m.y); beard = max(beard, exp(-pow((m.y + .0500) / .0052, 2.)) * smoothstep(.030, .022, m.x) * front); k.a = mix(k.a, mix(base * vec3(.62, .60, .62), hair, .35), uHead.w * beard * (.45 + .55 * smoothstep(.35, .75, vn(q.xy * 1900. + q.z * 900.))));
   if (uBrow.z > 0.) { float hl = mix(uBrow.z, uBrow.w, smoothstep(.036, .072, abs(q.x))), n = vn(vec2(atan(q.x, q.z) * 95., q.y * 60.)); float over = q.y - hl + (n - .5) * .012; k.a = mix(k.a, hair * .8, max(smoothstep(-.012, .002, over) * smoothstep(.35, .65, vn(vec2(atan(q.x, q.z) * 230., q.y * 70.))) * .8, smoothstep(-.004, .006, over)) * step(-.03, q.z)); }
+}
+// Cloth is cut along the arm: how far round it, and how far down it, in metres.
+vec2 sleeve(vec3 p) {
+  const vec3 S = vec3(.182, 1.235, -.012), E = vec3(.250, .985, .118), W = vec3(.196, 1.000, .362); vec3 u = normalize(E - S), f = normalize(W - E); bool fore = dot(p - E, u + f) > 0.; vec3 o = fore ? E : S, w = fore ? f : u, q = p - o; float t = dot(q, w); q -= w * t;
+  vec3 x = normalize(cross(w, vec3(1., 0., 0.))), y = cross(w, x); return vec2(atan(dot(q, y), dot(q, x)) * .052, fore ? -t - .29 : -t);
 }
 bool hole(vec2 q) { float w = uWinBox.x * .955, top = uWinBox.y * .985, r = w * 2.1, rise = sqrt(r * r - (r - w) * (r - w)), y = q.y - uWinBox.z; return abs(q.x) < w && y > -top && (y < top - rise || length(vec2(abs(q.x) + r - w, y - top + rise)) < r); }
 void main() {
@@ -164,14 +169,14 @@ void main() {
   } else if (m == 1 || m == 2 || m == 34) {
     vec3 c = m == 1 ? uPal[1] : uPal[2]; d = DET(0, 26.); vec4 e = DET(1, 2.6); b = (d.rg - .5) * .55 + (e.rg - .5) * 1.7; k.rough = .88; k.sheen = .55;
     if (m == 1 && uPattern.x > 0.) { // a woven pattern of ogees
-      vec2 q = vec2(atan(vB.x, vB.z + .02) * .17, vB.y) * uPattern.x; if (vB.x * vB.x > .036) q = uv * uPattern.x; q.x += .5 * mod(floor(q.y), 2.); vec2 f = fract(q) - .5; float r = length(f * vec2(1., .72)), t = atan(f.x, f.y), leaf = smoothstep(.02, -.02, r - .20 - .10 * cos(t * 6.) * cos(t * 2.)), ring = smoothstep(.022, .0, abs(abs(f.x) + .72 * abs(f.y) - .47) - .012); float w = max(leaf, ring) * uPattern.y; c = mix(c, uPal[2] * 1.15, w); k.rough = mix(k.rough, .5, w); }
+      vec2 q = vec2(atan(vB.x, vB.z + .02) * .17, vB.y) * uPattern.x; if (abs(uLo.x + uSize.x * .5) > .1) q = sleeve(vec3(abs(vB.x), vB.yz)) * uPattern.x; else if (vB.x * vB.x > .036) q = uv * uPattern.x; q.x += .5 * mod(floor(q.y), 2.); vec2 f = fract(q) - .5; float r = length(f * vec2(1., .72)), t = atan(f.x, f.y), leaf = smoothstep(.02, -.02, r - .20 - .10 * cos(t * 6.) * cos(t * 2.)), ring = smoothstep(.022, .0, abs(abs(f.x) + .72 * abs(f.y) - .47) - .012); float w = max(leaf, ring) * uPattern.y; c = mix(c, uPal[2] * 1.15, w); k.rough = mix(k.rough, .5, w); }
     if (m == 1 && vX.y > .5) { c = uPal[4] * .8; k.metal = .7; k.rough = .42; b *= 2.; }
     if (m == 34) { vec2 q = vec2(vB.x / uPattern.x + .5, vB.y / uPattern.y); vec4 g = texture(uArms, (vec2(mod(uEmblem, 4.), floor(uEmblem / 4.)) + clamp(vec2(q.x, -q.y), .01, .99)) * vec2(.25, .5)); c = pow(g.rgb, vec3(2.2)); 
 #ifdef HOLED
       if (g.a < .4) discard;
 #endif
       k.sheen = .3; }
-    k.a = c * (.70 + .30 * d.b) * (.72 + .5 * e.b); k.soft = .25;
+    k.a = c * (.70 + .30 * d.b) * (.72 + .5 * e.b) * mix(.42, 1.08, smoothstep(.12, .82, ao)); k.soft = .25; // creases hold the dark
   } else if (m == 3) { vec2 q = uv * vec2(1., .16); vec4 s = texture(uDetail, vec3(q * 22., 2.)); vec3 up = mat3(uM) * vec3(0., 1., 0.); k.T = normalize(up - n * dot(up, n) + T * (s.r - .5) * .7); k.a = uPal[3] * (.55 + .8 * s.b); b = (s.rg - .5) * vec2(1.3, .2); k.hair = .85; k.rough = .6; k.soft = .35; }
   else if (m == 4) { k.a = uPal[4]; k.metal = 1.; d = DET(1, 14.); k.rough = .26 + .25 * d.b; b = (d.rg - .5) * .35; k.a *= mix(.35, 1., smoothstep(.2, .7, ao)); k.gloss = 1.; }
   else if (m == 5) { d = DET(1, 24.); k.a = uPal[5] * (.65 + .6 * d.b); k.rough = .52; b = (d.rg - .5) * .9; k.gloss = .8; }

@@ -132,7 +132,7 @@ class Mix:
     def __init__(self, dur, tail=6.): self.n = int(round(dur * SR)); self.N = self.n + int(tail * SR); self.dry = np.zeros((2, self.N)); self.wet = np.zeros((2, self.N))
     def add(self, y, at, gain=1., pan=0., send=.3):
         y = np.atleast_2d(y); i = int(round(at * SR))
-        if y.shape[0] == 1: a = (pan + 1) * np.pi / 4; y = np.concatenate([y * np.cos(a), y * np.sin(a)]) * 1.2
+        a = (pan + 1) * np.pi / 4; y = np.concatenate([y * np.cos(a), y * np.sin(a)]) * 1.2 if y.shape[0] == 1 else np.stack([y[0] * np.cos(a), y[1] * np.sin(a)]) * 1.414
         if i < 0: y = y[:, -i:]; i = 0
         k = min(y.shape[1], self.N - i)
         if k > 0: self.dry[:, i:i + k] += y[:, :k] * gain; self.wet[:, i:i + k] += y[:, :k] * gain * send
