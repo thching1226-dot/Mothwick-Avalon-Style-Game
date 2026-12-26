@@ -1065,7 +1065,7 @@ addEventListener('pointerdown', () => root.classList.remove('keyed'), true);
 if (net.seat) { root.classList.add('passing', 'hazy'); gate.shut = false; gate.root.classList.add('through'); setTimeout(() => { if (!S) { root.classList.remove('passing', 'hazy'); gate.close(); } }, 2500); }
 render();
 // The gate appears once its pictures are here, so nothing jumps.
-Promise.all([gateFilm(), `${gateFilm()}-high`, 'torch'].map((n) => { const i = new Image(); i.src = `/art/${n}.webp`; return i.decode(); })).catch(() => {}).then(() => root.classList.add('lit'));
+Promise.all([`${gateFilm()}.webp?2`, `${gateFilm()}-high.webp?2`, 'torch.webp'].map((n) => { const i = new Image(); i.src = `/art/${n}`; return i.decode(); })).catch(() => {}).then(() => root.classList.add('lit'));
 if (!net.seat) setTimeout(() => gate.ready(), 300);
 // Fetch the table while people are still typing their names, so it is there the moment they sit down.
 if (!roomy.matches) setTimeout(() => (window.requestIdleCallback ?? setTimeout)(readyVeil), 1200);

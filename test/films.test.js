@@ -57,3 +57,7 @@ test('a bat flies: it goes nowhere in a jump, its wings beat, and they stay join
 });
 
 test('the page has every picture its gate is made of', () => { for (const f of ['gate-tall', 'gate-tall-high', 'gate-wide', 'gate-wide-high', 'torch']) assert.ok(existsSync(at(`art/${f}.webp`)), f); });
+test('the gate is fetched ahead under the very addresses the page then draws it from', () => { // a browser keeps a picture for a day: when one is painted afresh, its address has to change in both places
+  const drawn = [...readFileSync(at('style.css'), 'utf8').matchAll(/url\(\/art\/gate-(?:tall|wide)(-high)?\.webp(\?\d+)?\)/g)].map((m) => m[2]), ahead = [...readFileSync(at('app.js'), 'utf8').matchAll(/gateFilm\(\)\}(?:-high)?\.webp(\?\d+)?/g)].map((m) => m[1]);
+  assert.equal(drawn.length, 4); assert.equal(ahead.length, 2); assert.equal(new Set([...drawn, ...ahead]).size, 1); assert.ok(drawn[0]);
+});
