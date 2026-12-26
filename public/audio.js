@@ -24,7 +24,7 @@ export function limit(c, to) {
   return pre;
 }
 
-const RECORDED = { effects: 2 }; // go up by one when a sound file changes, so that no phone plays an old copy
+const RECORDED = { effects: 3 }; // go up by one when a sound file changes, so that no phone plays an old copy
 export class Sound {
   constructor() {
     try { this.prefs = JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { this.prefs = {}; }
@@ -140,6 +140,7 @@ export class Sound {
     if (p) { p.pan.value = Math.max(-1, Math.min(1, pan)); s.connect(g).connect(p).connect(this.fx); } else s.connect(g).connect(this.fx);
     this.voices++; s.onended = () => this.voices--;
     s.start(t + after, Math.max(0, at[0] - 0.004), at[1] + 0.03);
+    return (fade = 0.3) => { const n = this.ctx.currentTime; g.gain.setValueAtTime(g.gain.value, n); g.gain.linearRampToValueAtTime(0, n + fade); s.stop(n + fade); }; // hush it early
   }
 
   // Films keep time by the sound clock, so what you see and hear stay together.

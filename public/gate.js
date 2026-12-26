@@ -1,50 +1,58 @@
-// The castle gate. It stands behind the front page; when you go in, the bar comes up, the doors swing back on their
-// hinges, light pours out between them, and you walk through it into the hall. Only positions, turns and
-// opacity change, worked out in full beforehand, so the browser plays it smoothly whatever else is going on.
+// The gatehouse. It stands behind the front page, torches burning. When you go in, the doors swing back, light comes out over the
+// cobbles, and you walk under the portcullis and down the passage into it: five seconds, filmed beforehand by art/gatehouse.py from the
+// same stones, so the video chip does the work and it runs smoothly on any phone. Where a film can't play, the picture itself comes nearer.
 
 import { calm } from '/motion.js';
+import { fetchClip } from '/clips.js';
 
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), ease = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
-const WIDE_OPEN = 81;
-
-// A heavy door as it really goes: pushed off its latch, slow to start, gathering way, then stopped by the wall, with a small shudder back.
-export function swing(seconds = 3.4, step = 1 / 60) {
-  const out = []; let a = 0, v = 0; for (let t = 0; t <= seconds; t += step) {
-    out.push(a); if (t < 0.3) { a = 1.1 * Math.sin((t / 0.3) * Math.PI) ** 2; continue; }
-    const push = 150 * ease(0.3, 0.9, t) * ease(1.95, 1.45, t), drag = 0.9; v += (push - drag * v) * step; a += v * step; if (a > WIDE_OPEN) { a = WIDE_OPEN; v *= -0.09; }
-  } return out;
-}
-const DOORS = swing(), LANDS = DOORS.findIndex((a) => a >= WIDE_OPEN) / 60;
-export const ENTER = { lands: LANDS, page: 2.25, done: 3.4 }; // when the doors hit the wall, when the next page may come in, when it is all over
+export const ENTER = { lands: 2.34, page: 4.55, done: 5.2 }; // when the doors hit the wall, when the next page may come in, when the film is over
+export const gateFilm = () => (innerWidth >= innerHeight ? 'gate-wide' : 'gate-tall');
 
 export class Gate {
-  constructor(root) { this.root = root; this.yard = root.querySelector('.yard'); this.doors = [...root.querySelectorAll('.door')]; this.shaft = root.querySelector('.shaft'); this.blaze = root.querySelector('.blaze'); this.seam = root.querySelector('.seam'); this.shut = true; this.runs = []; }
+  constructor(root) { this.root = root; this.yard = root.querySelector('.yard'); this.blaze = root.querySelector('.blaze'); this.shut = true; this.runs = []; }
   play(el, frames, seconds, delay = 0) { const run = el.animate(frames, { duration: seconds * 1000, delay: delay * 1000, easing: 'linear', fill: 'both' }); this.runs.push(run); return run; }
-  clear() { for (const r of this.runs) r.cancel(); this.runs = []; }
-  // behind: what is seen through the doorway, which comes up to full size as you walk in. quick: for someone coming back to a game that is running.
-  open(behind = [], { quick = 1 } = {}) {
-    this.shut = false; clearTimeout(this.gone); this.root.classList.remove('waiting');
-    if (calm() || !this.yard.animate) { this.root.classList.add('through'); return Promise.resolve(); }
-    this.clear(); this.root.classList.remove('through'); this.root.classList.add('opening'); const n = DOORS.length, all = (f) => DOORS.map((a, i) => f(i / 60, a)), T = (n - 1) / 60;
-    this.doors.forEach((d, k) => this.play(d, all((t, a) => ({ transform: `rotateY(${((k ? -1 : 1) * a).toFixed(2)}deg)` })), T));
-    this.doors.forEach((d) => this.play(d.querySelector('b'), all((t, a) => ({ opacity: (0.62 * ease(4, 62, a)).toFixed(3) })), T));
-    const gap = (a) => 1 - Math.cos((a * Math.PI) / 180); // how much of the doorway is clear
-    this.play(this.shaft, all((t, a) => ({ opacity: (ease(0.0, 0.16, gap(a)) * 0.95 * ease(3.0, 2.3, t)).toFixed(3), transform: `scaleX(${(0.10 + 0.90 * ease(0, 0.85, gap(a))).toFixed(3)})` })), T);
-    // first standing still, then walking through
-    const walk = (t) => { const x = Math.max(0, t - 1.15); return 1 + 0.50 * x ** 2.1 + 0.42 * x ** 4; }; this.play(this.yard, all((t) => ({ transform: `scale(${walk(t).toFixed(4)}) translate3d(0,${(0.35 * Math.sin(Math.max(0, t - 1.15) * 8.6) * ease(1.15, 1.6, t)).toFixed(2)}%,0)`, opacity: ease(2.62, 2.08, t).toFixed(3) })), T);
-    this.play(this.blaze, all((t, a) => ({ opacity: (0.9 * ease(0.15, 1.0, gap(a)) * ease(0.9, 2.05, t) * ease(3.3, 2.15, t)).toFixed(3) })), T);
-    for (const el of behind) this.play(el, all((t) => ({ transform: `scale(${(1 - 0.18 * ease(2.0, 0.5, t)).toFixed(4)})` })), T);
-    for (const r of this.runs) r.playbackRate = quick;
-    return new Promise((ok) => { setTimeout(ok, (ENTER.page * 1000) / quick); this.gone = setTimeout(() => { this.root.classList.add('through'); this.root.classList.remove('opening'); this.clear(); }, (T * 1000) / quick + 60); });
+  clear() { for (const r of this.runs) r.cancel(); this.runs = []; if (this.video) { this.video.pause(); this.video.remove(); this.video.removeAttribute('src'); this.video.load(); this.video = null; } }
+  // Fetch the walk while people are typing their name, and have its first picture ready to go.
+  ready() { if (calm() || this.film === gateFilm()) return; const name = (this.film = gateFilm()); fetchClip(name).catch(() => { if (this.film === name) this.film = null; }); }
+  // Put the film in place, stopped at its first picture. Not having it yet is only waited for a moment; having it and being too busy to start, for longer.
+  async lay() {
+    const wait = (s) => new Promise((_, no) => setTimeout(() => no(new Error('the walk is not ready')), s * 1000)), { url } = await Promise.race([fetchClip(gateFilm()), wait(1.5)]); if (this.video) return this.video;
+    const v = (this.video = document.createElement('video')); v.muted = v.defaultMuted = true; v.playsInline = true; v.preload = 'auto'; v.disablePictureInPicture = true; v.className = 'walk'; v.setAttribute('playsinline', ''); v.setAttribute('muted', ''); v.src = url;
+    this.yard.append(v); return v;
   }
-  // Out again: the doors come to behind you.
+  async roll() { const v = await this.lay(), late = new Promise((_, no) => setTimeout(() => setTimeout(() => no(new Error('the walk would not start')), 1500), 3500)); await Promise.race([v.play(), late]); return v; }
+  // behind: what is through the doorway, which settles into place as you come in. begun: told when the doors start to move, and how fast;
+  // it may give back a way to hush the sound it started. nearly: told just before what is behind can be seen again.
+  // quick: for someone coming back to a game that is running.
+  open(behind = [], { quick = 1, begun, nearly } = {}) {
+    this.shut = false; clearTimeout(this.gone); this.root.classList.remove('waiting');
+    if (calm() || !this.yard.animate) { this.root.classList.add('through'); nearly?.(); return Promise.resolve(); }
+    const laid = this.video; this.video = null; this.clear(); this.video = laid; this.root.classList.remove('through'); this.root.classList.add('opening');
+    return new Promise((ok) => {
+      const go = (this.go = {}); let inside = false, hush = null; this.reveal = () => { this.reveal = null; nearly?.(); };
+      const over = () => { if (this.go !== go) return; this.go = null; this.unhook?.(); this.root.classList.add('through'); this.root.classList.remove('opening'); this.clear(); };
+      const enter = (seconds = 0.75) => { // out of the glare and into the hall
+        if (inside || this.go !== go) return ok(); inside = true; this.reveal?.(); const n = 30, all = (f) => Array.from({ length: n + 1 }, (_, i) => f(i / n));
+        this.play(this.yard, all((k) => ({ opacity: ease(1, 0.12, k).toFixed(3) })), seconds); for (const el of behind) this.play(el, all((k) => ({ transform: `scale(${(1.10 - 0.10 * ease(0, 1, k)).toFixed(4)})` })), seconds + 0.5);
+        setTimeout(ok, seconds * 480); this.gone = setTimeout(over, (seconds + 0.55) * 1000); // the page itself waits for the glare to go down
+      };
+      const skip = () => { if (this.video && this.video.currentTime > 0.5 && !inside) { hush?.(0.5); enter(0.45); } }; // seen it before: a tap takes you straight in
+      this.roll().then((v) => {
+        if (this.go !== go) return; v.playbackRate = quick; hush = begun?.(quick); addEventListener('pointerdown', skip); this.unhook = () => { removeEventListener('pointerdown', skip); this.unhook = null; }; this.play(v, [{ opacity: 0 }, { opacity: 1 }], 0.14);
+        const look = () => { if (this.go !== go || inside) return; if (v.currentTime >= ENTER.page - 0.5) this.reveal?.(); if (v.currentTime >= ENTER.page || v.ended) enter(); else requestAnimationFrame(look); }; look(); setTimeout(() => enter(), (ENTER.page * 1000) / quick + 2500);
+      }).catch(() => { // no film: walk up to the doors, and the light takes over
+        if (this.go !== go) return; if (this.video) this.clear(); hush = begun?.(quick); setTimeout(() => hush?.(0.8), 1900); const T = 2.6, n = 90, all = (f) => Array.from({ length: n + 1 }, (_, i) => f((i / n) * T)), step = (t) => Math.max(0, t - 0.4);
+        this.play(this.yard, all((t) => ({ transform: `scale(${(1 + 0.10 * step(t) ** 2 + 0.05 * step(t) ** 3).toFixed(4)}) translate3d(0,${(0.22 * Math.sin(step(t) * 13.6) * ease(0.4, 1, t)).toFixed(2)}%,0)` })), T); this.play(this.blaze, all((t) => ({ opacity: (0.96 * ease(0.5, 2.3, t) * ease(4, 2.4, t)).toFixed(3) })), T);
+        setTimeout(() => { if (this.go === go) { this.play(this.blaze, [{ opacity: 0.96 }, { opacity: 0 }], 0.75); enter(); } }, (2200) / quick);
+      });
+    });
+  }
+  // Out again: you are back in front of it.
   close() {
-    if (this.shut) return; this.shut = true; clearTimeout(this.gone); this.clear(); this.root.classList.remove('through', 'opening'); if (calm() || !this.yard.animate) return;
-    const n = 66, all = (f) => Array.from({ length: n + 1 }, (_, i) => f(i / 60)), at = (t) => 58 * (1 - ease(0.05, 0.86, t)) ** 1.3 + 1.2 * Math.exp(-Math.max(0, t - 0.86) * 14) * Math.abs(Math.sin(Math.max(0, t - 0.86) * 30));
-    this.doors.forEach((d, k) => this.play(d, all((t) => ({ transform: `rotateY(${((k ? -1 : 1) * at(t)).toFixed(2)}deg)` })), n / 60));
-    this.play(this.yard, all((t) => ({ transform: `scale(${(1 + 0.16 * (1 - ease(0, 1.05, t))).toFixed(4)})`, opacity: ease(0, 0.42, t).toFixed(3) })), n / 60);
-    this.gone = setTimeout(() => this.clear(), 1200);
+    if (this.shut) return; this.shut = true; this.go = null; this.unhook?.(); this.reveal?.(); clearTimeout(this.gone); this.clear(); this.root.classList.remove('through', 'opening'); if (calm() || !this.yard.animate) return;
+    const n = 40, all = (f) => Array.from({ length: n + 1 }, (_, i) => f(i / n)); this.play(this.yard, all((k) => ({ transform: `scale(${(1 + 0.10 * (1 - ease(0, 1, k)) ** 2).toFixed(4)})`, opacity: ease(0, 0.6, k).toFixed(3) })), 0.9); this.gone = setTimeout(() => this.clear(), 1000);
   }
   // Barred, with light showing round the edges, while what is behind it is got ready.
-  wait(on) { this.root.classList.toggle('waiting', on); }
+  wait(on) { this.root.classList.toggle('waiting', on); if (on && !calm()) this.lay().catch(() => {}); }
 }

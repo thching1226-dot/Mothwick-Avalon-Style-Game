@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { everything, go, room, stage } from './stage.mjs';
 
-const { BONES, CAST, HANDS, LIPS, PACE_LENGTH, Person, SEAT, THINGS, TOP, TOUCH, add, joints, mul, qr, stride, sub, unit } = await import('/hall/people.js');
+const { BONES, CAST, HANDS, LIPS, PACE_LENGTH, Person, RING, SEAT, THINGS, TOP, TOUCH, add, dice, joints, mul, qr, stride, sub, unit } = await import('/hall/people.js');
+const { COLS, EACH, MOST, NEAREST, ROWS, Wind } = await import('/hall/wind.js');
 
 const read = (f) => readFileSync(new URL(`../public/${f}`, import.meta.url));
 const meta = JSON.parse(read('3d/hall.json'));
@@ -113,6 +114,39 @@ test('walking: the foot that is down stays where it was put', () => {
   const foot = (t) => { const [hip, knee] = stride(t); return 0.43 * Math.sin(hip) + 0.48 * Math.sin(hip - knee); }, put = foot(0.02) + PACE_LENGTH * 0.02; let slip = 0, folds = 0, jump = 0;
   for (let t = 0.02; t < 0.56; t += 0.02) slip = Math.max(slip, Math.abs(foot(t) + PACE_LENGTH * t - put)); assert.ok(slip < 0.02, `it slides ${(slip * 100).toFixed(1)} cm`);
   for (let t = 0; t < 1; t += 0.01) { const [h, k] = stride(t), [h2, k2] = stride(t + 0.01); folds = Math.max(folds, k); assert.ok(k > -0.01, 'a knee bends backwards'); jump = Math.max(jump, Math.abs(h2 - h), Math.abs(k2 - k)); } assert.ok(folds > 0.75 && folds < 1.35, `the knee folds ${(folds * 57).toFixed(0)} degrees`); assert.ok(jump < 0.15, `a joint jumps ${(jump * 57).toFixed(0)} degrees`);
+});
+
+test('pointing comes from the elbow, in front of your own chest, and never into a neighbour', () => {
+  for (const reach of [1.257, 0.785, 0.628]) for (let who = 0; who < 10; who += 3) for (let turn_ = reach; turn_ < 2 * Math.PI - 0.1; turn_ += reach) { // everyone at a table of five, eight or ten
+    const p = seat(who); p.reach = reach; run(p, 1); const other = [Math.sin(0.4 + turn_) * SEAT, 1.3, -Math.cos(0.4 + turn_) * SEAT]; let side = 0; p.at = other; for (let i = 0; i < 84; i++) { side = p.point(other); p.update(1 / 60); }
+    const h = p.hands[side], b = bent(p, side), l = p.local(other), k = side ? -1 : 1, where = `${Math.round((turn_ * 180) / Math.PI)} degrees round, person ${who}: ${JSON.stringify(b, (_, v) => (typeof v === 'number' ? Math.round(v) : v))}`;
+    assert.ok(h.wrist[1] < 1.24 && h.wrist[1] > 1.06, `the hand is at chest height, not ${h.wrist[1].toFixed(2)}: ${where}`); assert.ok(h.elbow[1] < h.wrist[1] - 0.03, `the elbow stays under the hand: ${where}`); assert.ok(b.elbow > 45 && b.lift < 62, `the arm is bent and close: ${where}`); assert.ok(b.aside < 40 && b.aside > -30 && Math.abs(b.back) < 50 && Math.abs(b.turned) < 95, `no joint is forced: ${where}`);
+    assert.ok(h.wrist[0] < (SEAT - h.wrist[2]) * Math.tan(reach / 2), `the hand stays at its owner's place: ${where}`); assert.ok(l[0] * k > -0.35, `with the nearer hand: ${where}`);
+  }
+});
+
+test('a lantern is held out on your feet, below the shoulder, with the elbow down and your own face clear of it', () => {
+  for (let who = 0; who < 10; who++) for (const a of [-0.9, -0.4, 0, 0.12]) {
+    const p = seat(who); p.reach = 0.628; p.lantern = true; run(p, 1); p.take('lantern'); let highest = -9;
+    for (let i = 0; i < 60 * 4; i++) { const j = p.hands[1].job; if (/lift|hold/.test(j.stage)) { p.rise.to = 1; j.at ??= { p: [...j.T.hold.p], q: [0, 0, 0, 1] }; const to = [-0.17 + 0.41 * Math.sin(a), 1.22 - RING, 0.07 + 0.41 * Math.cos(a)]; j.at.p = j.at.p.map((v, q) => v + (to[q] - v) * 0.045); } p.update(1 / 60); highest = Math.max(highest, p.hands[1].wrist[1] - p.eyeAt[1]); const o = p.held.lantern.p, c = p.held.cup.p; assert.ok(o[1] > TOP - 0.004, 'it sinks into the table'); if (o[1] < c[1] + 0.19) assert.ok(Math.hypot(o[0] - c[0], o[2] - c[2]) > 0.108, `it knocks the cup over at ${(i / 60).toFixed(1)} s`); }
+    const h = p.hands[1], b = bent(p, 1), flame = add(p.held.lantern.p, [0, 0.1, 0]), where = `${a}, person ${who}: ${JSON.stringify(b, (_, v) => (typeof v === 'number' ? Math.round(v) : v))}`; assert.ok(highest < -0.03, `the hand goes up past the eyes by ${highest.toFixed(3)}: ${where}`); assert.ok(h.elbow[1] < h.wrist[1] - 0.05, `the elbow is under the hand: ${where}`);
+    assert.ok(Math.hypot(...sub(flame, p.eyeAt)) > 0.42, `the flame is ${Math.hypot(...sub(flame, p.eyeAt)).toFixed(2)} m from your own face: ${where}`); assert.ok(b.aside < 40 && b.aside > -30 && Math.abs(b.back) < 60 && Math.abs(b.turned) < 95 && b.lift < 85, `no joint is forced: ${where}`);
+  }
+});
+
+test('the wind keeps to the wall, never jumps, never quite stops, and is all gone once the hole is', () => {
+  const many = [0.6, -0.5, 1.4].map((a) => ({ a, R: 6, cy: 3.35 }));
+  for (const holes of [many.slice(0, 1), many]) {
+    const w = new Wind(dice(`wind${holes.length}`)), had = new Map(); let still = 0, fallen = 0, seen = 0;
+    for (let i = 0; i < 2400; i++) {
+      w.step(1 / 60, holes, i % 600 < 150 ? 1 : 0); const f = w.draw(); assert.ok(f.corners <= MOST * ROWS * COLS); let mist = 0;
+      for (let c = 0; c < f.corners; c++) { const o = c * EACH, x = f.data[o], y = f.data[o + 1], z = f.data[o + 2], m = f.data[o + 6]; for (let q = 0; q < EACH; q++) if (!Number.isFinite(f.data[o + q])) assert.fail(`corner ${c} is lost`); if (m < 0.01) continue; mist++; if (Math.hypot(x, z) < NEAREST) assert.fail(`it comes ${Math.hypot(x, z).toFixed(2)} m from the middle of the table`); if (y < 1.2 || y > 4.6) assert.fail(`it is ${y.toFixed(1)} m up`); }
+      if (i > 120) { still = mist > 60 ? 0 : still + 1; assert.ok(still < 180, `nothing stirs for three seconds, ${holes.length} open`); }
+      for (const s of w.sheets) { const was = had.get(s) ?? { p: new Float32Array(s.p.length), rows: 0 }; for (let q = 0; q < was.rows * COLS * 3; q += 3) { const d = Math.hypot(s.p[q] - was.p[q], s.p[q + 1] - was.p[q + 1], s.p[q + 2] - was.p[q + 2]); if (d > 0.09) assert.fail(`it jumps ${d.toFixed(2)} m in one picture`); fallen += s.p[q + 1] - was.p[q + 1]; seen++; } was.p.set(s.p); was.rows = s.rows; had.set(s, was); }
+    }
+    assert.ok((fallen / seen) * 60 < -0.05, 'cold air sinks');
+    for (let i = 0; i < 600; i++) w.step(1 / 60, [], 0); assert.equal(w.draw().parts.length, 0);
+  }
 });
 
 // art/hall/check.py measures the real sculptures against one another; this is the quick version, run every time.

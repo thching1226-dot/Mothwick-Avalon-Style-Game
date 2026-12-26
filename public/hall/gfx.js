@@ -3,6 +3,7 @@
 
 import { mat } from '/gl.js';
 import { TORCHES } from '/hall/people.js';
+import { COLS, EACH, MOST, ROWS } from '/hall/wind.js';
 import { batSculptures } from '/bats.js';
 
 const WIDE = 29 * 3; // three rows of a matrix for each bone
@@ -57,11 +58,11 @@ struct Look { vec3 a; float rough, metal, sheen, soft, ao, gloss; vec3 T; float 
 float ggx(float nh, float nl, float nv, float a) { float a2 = a * a, d = nh * nh * (a2 - 1.) + 1.; return a2 / (PI * d * d) * nl / (4. * mix(nl * nv, 1., .4) + .001); }
 vec3 dif, spe;
 void lamp(vec3 n, vec3 v, vec3 l, vec3 c, Look k) {
-  float raw = dot(n, l), nl = max(raw, 0.), nv = max(dot(n, v), .001); vec3 w = k.soft * vec3(.48, .20, .11);
+  float raw = dot(n, l), nl = max(raw, 0.), nv = clamp(dot(n, v), .001, 1.); vec3 w = k.soft * vec3(.48, .20, .11);
   dif += c * clamp((raw + w) / (1. + w), 0., 1.) * (1. - k.metal);
-  vec3 h = normalize(l + v); float vh = max(dot(v, h), 0.); vec3 F0 = mix(vec3(.04), k.a, k.metal), F = F0 + (1. - F0) * pow(1. - vh, 5.) * (1. - k.rough * .7);
+  vec3 h = normalize(l + v); float vh = clamp(dot(v, h), 0., 1.); vec3 F0 = mix(vec3(.04), k.a, k.metal), F = F0 + (1. - F0) * pow(1. - vh, 5.) * (1. - k.rough * .7);
   if (k.hair > 0.) { float th = dot(k.T, h), s = sqrt(max(1. - th * th, 0.)); spe += c * smoothstep(-.35, .35, raw) * (k.a * 1.6 * pow(s, 26.) + .05 * pow(s, 110.)) * k.hair; }
-  else spe += c * F * ggx(max(dot(n, h), 0.), nl, nv, max(k.rough * k.rough, .012)) * k.gloss;
+  else spe += c * F * ggx(clamp(dot(n, h), 0., 1.), nl, nv, max(k.rough * k.rough, .012)) * k.gloss;
   spe += c * k.a * k.sheen * pow(1. - nv, 3.) * (raw * .5 + .5);
 }
 vec3 shade(vec3 p, vec3 n, vec3 v, Look k, vec3 up) {
@@ -70,12 +71,12 @@ vec3 shade(vec3 p, vec3 n, vec3 v, Look k, vec3 up) {
   float sh = raw > -.5 * k.soft - .02 ? candleShadow(p, n, max(raw, 0.)) : 0.;
   lamp(n, v, l, FIRE * uCan.w / (dd + .02) * sh * mix(1., k.ao, .65), k);
   for (int i = 0; i < ${TORCHES}; i++) { vec3 q = uTorch[i].xyz - p; float e = dot(q, q); if (e > 42.) continue; q /= sqrt(e); lamp(n, v, q, FIRE * vec3(1., .92, .85) * uTorch[i].w / (e + .03) * mix(1., k.ao, .8) * (1. - smoothstep(26., 42., e)), k); }
-  if (uLan.w > 0.) { vec3 q = uLan.xyz - p; float e = dot(q, q); q /= sqrt(e); lamp(n, v, q, uLanC * uLan.w / (e + .01) * mix(1., k.ao, .5), k); }
-  for (int i = 0; i < 5; i++) { vec3 w = vec3(uWinA[i].x * uWinBox.w, uWinBox.z, -uWinA[i].y * uWinBox.w) - p; float e = dot(w, w); w /= sqrt(e); float f = max(dot(w, vec3(uWinA[i].x, 0., -uWinA[i].y)), 0.); dif += uWinC[i] * f * (max(dot(n, w), 0.) * .85 + .10) * 1.4 / (e + 1.2) * k.ao * (1. - k.metal * .7); spe += uWinC[i] * f * .55 / (e + 1.2) * pow(1. - max(dot(n, v), 0.), 4.) * max(dot(n, w) + .3, 0.) * k.gloss * k.ao; }
+  if (uLan.w > 0.) { vec3 q = uLan.xyz - p; float e = dot(q, q); q /= sqrt(e); lamp(n, v, q, uLanC * uLan.w / (e + .04) * mix(1., k.ao, .5), k); }
+  for (int i = 0; i < 5; i++) { vec3 w = vec3(uWinA[i].x * uWinBox.w, uWinBox.z, -uWinA[i].y * uWinBox.w) - p; float e = dot(w, w); w /= sqrt(e); float f = max(dot(w, vec3(uWinA[i].x, 0., -uWinA[i].y)), 0.); dif += uWinC[i] * f * (max(dot(n, w), 0.) * .85 + .10) * 1.4 / (e + 1.2) * k.ao * (1. - k.metal * .7); spe += uWinC[i] * f * .55 / (e + 1.2) * pow(1. - clamp(dot(n, v), 0., 1.), 4.) * max(dot(n, w) + .3, 0.) * k.gloss * k.ao; }
   if (uMoonWin >= 0) { float m = dot(n, uMoonD); if (m > -.3 * k.soft) { vec3 c = moonAt(p, .02); if (c.r + c.g + c.b > .002) lamp(n, v, uMoonD, c * uMoonC * moonShadow(p, n), k); } }
   for (int i = 0; i < 5; i++) if (uRay[i].w > .01 && dot(n, uRay[i].xyz) > -.3 * k.soft && (p.y > .9 || length(p.xz) > 1.95)) { vec3 c = rayAt(i, p, .02); if (c.r + c.g + c.b > .004) lamp(n, v, uRay[i].xyz, c * mix(1., k.ao, .7), k); }
   // polished things catch the windows
-  if (k.gloss > .9 && k.rough < .5) { vec3 r = reflect(-v, n); float fr = k.metal > .5 ? .8 : .04 + .96 * pow(1. - max(dot(n, v), 0.), 5.); for (int i = 0; i < 5; i++) { vec3 m = meet(i, p, r); if (m.z > 0. && abs(m.x) < 1.15 && abs(m.y) < 1.1) { vec2 e = smoothstep(vec2(1.15, 1.1), vec2(.85, .9), abs(m.xy)); vec4 g = textureLod(uGlass, vec3(clamp(m.xy, -1., 1.) * vec2(.5, -.5) + .5, i), 2. + k.rough * 9.); spe += mix(vec3(1.), g.rgb * g.rgb, g.a) * uWinC[i] * fr * mix(vec3(1.), k.a, k.metal) * e.x * e.y * (.45 - .5 * k.rough); } } vec3 lc = normalize(uCan.xyz - p); float room = pow(max(dot(r, lc) * .5 + .5, 0.), 5.) + .16 * smoothstep(-.1, .25, r.y) * (.5 + .5 * sin(r.x * 9. + r.z * 7.)); spe += (mix(uAmbD, uAmbU, r.y * .5 + .5) * 1.6 + FIRE * (.010 + .060 * room) * (.3 + uCan.w * .3)) * mix(vec3(fr * .6), k.a, k.metal) * k.ao; }
+  if (k.gloss > .9 && k.rough < .5) { vec3 r = reflect(-v, n); float fr = k.metal > .5 ? .8 : .04 + .96 * pow(1. - clamp(dot(n, v), 0., 1.), 5.); for (int i = 0; i < 5; i++) { vec3 m = meet(i, p, r); if (m.z > 0. && abs(m.x) < 1.15 && abs(m.y) < 1.1) { vec2 e = smoothstep(vec2(1.15, 1.1), vec2(.85, .9), abs(m.xy)); vec4 g = textureLod(uGlass, vec3(clamp(m.xy, -1., 1.) * vec2(.5, -.5) + .5, i), 2. + k.rough * 9.); spe += mix(vec3(1.), g.rgb * g.rgb, g.a) * uWinC[i] * fr * mix(vec3(1.), k.a, k.metal) * e.x * e.y * (.45 - .5 * k.rough); } } vec3 lc = normalize(uCan.xyz - p); float room = pow(max(dot(r, lc) * .5 + .5, 0.), 5.) + .16 * smoothstep(-.1, .25, r.y) * (.5 + .5 * sin(r.x * 9. + r.z * 7.)); spe += (mix(uAmbD, uAmbU, r.y * .5 + .5) * 1.6 + FIRE * (.010 + .060 * room) * (.3 + uCan.w * .3)) * mix(vec3(fr * .6), k.a, k.metal) * k.ao; }
   return k.a * dif + spe;
 }`;
 
@@ -216,6 +217,7 @@ void main() {
   if (m == 9) c *= .34;
   if (m == 9 || m == 32) for (int i = 0; i < 5; i++) if (uFlame[i].w > 0.) { vec3 l = uFlame[i].xyz - vP; float e = dot(l, l); if (m == 9) { float r = length(l.xz); if (r < .055 && l.y > -.03) c += FIRE * vec3(1., .72, .45) * uPal[7] * uFlame[i].w * 1.5 * exp(-l.y * 13. - r * 6.); } else { l /= sqrt(e); vec3 h = normalize(l + v); c += FIRE * uFlame[i].w * .20 / (e + .05) * ggx(max(dot(n, h), 0.), max(dot(n, l), 0.), max(dot(n, v), .001), .055) * .035; } }
   if (uGlow > 0.) c += uGlow * FIRE * k.a * 1.4;
+  if (!(c.r + c.g + c.b < 1e4)) c = vec3(0.); // one bad sample would glow like a star
   o = vec4(c, 1.);
 }`],
   // the same shapes, seen from a light
@@ -243,7 +245,7 @@ void main() { vec3 m = texture(uLead, vec3(vU, uI)).rgb; if (m.b < .30) discard;
   shard: [`layout(location=0) in vec3 aP; layout(location=1) in vec4 aU; uniform mat4 uVP; uniform highp sampler2D uBody; out vec3 vP, vN; out vec3 vU;
 vec3 turn(vec4 q, vec3 v) { return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 void main() { int i = int(aU.w + .5) * 2; ivec2 a = ivec2(i % 256, i / 256); vec4 p = texelFetch(uBody, a, 0), q = texelFetch(uBody, a + ivec2(1, 0), 0); vP = turn(q, aP) + p.xyz; vN = turn(q, vec3(0., 0., 1.)); vU = aU.xyz; gl_Position = p.w > .5 ? uVP * vec4(vP, 1.) : vec4(0., 0., 2., 1.); }`, `${COMMON}
-in vec3 vP, vN, vU; out vec4 o; void main() { vec3 g = pow(texture(uGlass, vec3(vU.xy, vU.z)).rgb, vec3(1.5)) * 1.5, v = normalize(uEye - vP), n = normalize(vN); if (dot(n, v) < 0.) n = -n; vec3 c = moonAt(vP, .02) * uMoonC, L = c * (.10 + .5 * pow(max(dot(-v, uMoonD), 0.), 6.)) + (uAmbU + uAmbD) * 2., s = vec3(0.); vec3 h = normalize(uMoonD + v); s += c * .9 * pow(max(dot(n, h), 0.), 160.) * 3.; vec3 l = uCan.xyz - vP; float d = dot(l, l); l /= sqrt(d); vec3 f = FIRE * uCan.w / (d + .1); L += f * .5; s += f * pow(max(dot(n, normalize(l + v)), 0.), 220.) * 4.; for (int i = 0; i < ${TORCHES}; i++) { vec3 q = uTorch[i].xyz - vP; float e = dot(q, q); q /= sqrt(e); vec3 t = FIRE * uTorch[i].w / (e + .1); L += t * .45; s += t * pow(max(dot(n, normalize(q + v)), 0.), 220.) * 4.; } float fr = pow(1. - max(dot(n, v), 0.), 4.); L += uSky * 2.2 + uMoonC * .10; o = vec4(g * L * 2.6 + s + fr * .10, .80 + .20 * fr); }`],
+in vec3 vP, vN, vU; out vec4 o; void main() { vec3 g = pow(texture(uGlass, vec3(vU.xy, vU.z)).rgb, vec3(1.5)) * 1.5, v = normalize(uEye - vP), n = normalize(vN); if (dot(n, v) < 0.) n = -n; vec3 c = moonAt(vP, .02) * uMoonC, L = c * (.10 + .5 * pow(max(dot(-v, uMoonD), 0.), 6.)) + (uAmbU + uAmbD) * 2., s = vec3(0.); vec3 h = normalize(uMoonD + v); s += c * .9 * pow(max(dot(n, h), 0.), 160.) * 3.; vec3 l = uCan.xyz - vP; float d = dot(l, l); l /= sqrt(d); vec3 f = FIRE * uCan.w / (d + .1); L += f * .5; s += f * pow(max(dot(n, normalize(l + v)), 0.), 220.) * 4.; for (int i = 0; i < ${TORCHES}; i++) { vec3 q = uTorch[i].xyz - vP; float e = dot(q, q); q /= sqrt(e); vec3 t = FIRE * uTorch[i].w / (e + .1); L += t * .45; s += t * pow(max(dot(n, normalize(q + v)), 0.), 220.) * 4.; } float fr = pow(1. - clamp(dot(n, v), 0., 1.), 4.); L += uSky * 2.2 + uMoonC * .10; o = vec4(g * L * 2.6 + s + fr * .10, .80 + .20 * fr); }`],
 
   flame: [`uniform mat4 uVP; uniform vec4 uAt; uniform vec3 uCX; out vec2 vQ;
 void main() { vec2 q = vec2(gl_VertexID % 2, gl_VertexID / 2); vQ = vec2(q.x * 2. - 1., q.y * 1.35 - .12); vec3 p = uAt.xyz + uCX * vQ.x * uAt.w * 1.6 + vec3(0, vQ.y * uAt.w * 2.35, 0); gl_Position = uVP * vec4(p, 1.); }`, `${COMMON}
@@ -255,11 +257,28 @@ void main() {
   x += (vn(vec2(y * 3. - uF.w * 7., uF.w)) - .5) * .07 * y; float w = .40 * pow(clamp(y + .07, 0., 1.), .46) * pow(clamp(1.03 - y, 0., 1.), .82) * 1.75 * mix(.72, 1., uF.y), d = abs(x) / max(w, .001), body = smoothstep(1.02, .35, d), bright = smoothstep(.10, .42, y) * (1. - .55 * smoothstep(.72, 1.05, y)), dark = 1. - .72 * exp(-pow(x / .10, 2.) - pow((y - .13) / .13, 2.));
   vec3 c = mix(vec3(1., .36, .06), vec3(1., .74, .36), smoothstep(1., .15, d)) * body * bright * dark * 15.; c += vec3(.05, .16, .75) * smoothstep(1.15, .75, d) * smoothstep(.30, .02, y) * smoothstep(-.1, .02, y) * .9; o = vec4(c * uF.y, 0.);
 }`],
+  // a sheet of cold mist: hardly there where you look straight through it, bright where it folds, and lit by whatever it drifts past
+  wind: [`${COMMON}
+layout(location=0) in vec3 aP; layout(location=1) in vec4 aN; layout(location=2) in vec3 aS; uniform mat4 uVP; out vec3 vP, vN, vL; out vec4 vB;
+void main() {
+  vP = aP; vN = aN.xyz; vB = vec4(aS.xy, aN.w, aS.z); vec3 v = normalize(uEye - aP), L = vec3(.085, .115, .185) + uSky * 1.2;
+  for (int i = 0; i < 5; i++) { vec3 w = vec3(uWinA[i].x * uWinBox.w, uWinBox.z, -uWinA[i].y * uWinBox.w) - aP; L += uWinC[i] * .5 / (dot(w, w) + .8); }
+  for (int i = 0; i < ${TORCHES}; i++) { vec3 l = uTorch[i].xyz - aP; float e = dot(l, l); L += FIRE * uTorch[i].w * (.055 + .10 * pow(max(dot(-v, l / sqrt(e)), 0.), 4.)) / (e + .22); } // mist throws light on ahead more than it throws it back
+  vec3 l = uCan.xyz - aP; L += FIRE * uCan.w * .035 / (dot(l, l) + .2); vL = L; gl_Position = uVP * vec4(aP, 1.);
+}`, `${COMMON}
+in vec3 vP, vN, vL; in vec4 vB; out vec4 o;
+void main() {
+  if (vB.z < .002) discard; float nv = abs(dot(normalize(vN), normalize(uEye - vP)));
+  // combed out fine along the way it blew, coarser and softer as it spreads; torn at the sides
+  float old = vB.w, fine = vn(vec2(vB.x * 30., vB.y * .8)), broad = vn(vec2(vB.x * 9. + 3., vB.y * 1.5)), cloud = fbm(vec2(vB.x * 4.5, vB.y * 2.4) + 9.);
+  float m = vB.z * (.25 + 1.2 * broad * broad + .7 * (1. - old) * fine * fine * fine) * smoothstep(.12, .64, cloud), a = 1. - exp(-m * .21 / sqrt(nv * nv + mix(.012, .07, old)));
+  o = vec4(vL * a * 1.65, a * .28);
+}`],
   // smoke, breath and dust: soft round puffs
   puff: [`layout(location=0) in vec4 aA; layout(location=1) in vec4 aB; uniform mat4 uVP; uniform vec3 uCX, uCY; out vec2 vQ; out vec4 vB; out vec3 vP;
-void main() { vec2 q = vec2(gl_VertexID % 2, gl_VertexID / 2) * 2. - 1.; vQ = q; vB = aB; float c = cos(aB.y), s = sin(aB.y); vec2 r = vec2(c * q.x - s * q.y, s * q.x + c * q.y) * aA.w; vP = aA.xyz + uCX * r.x + uCY * r.y; gl_Position = uVP * vec4(vP, 1.); }`, `${COMMON}
-in vec2 vQ; in vec4 vB; in vec3 vP; out vec4 o; void main() { float r = dot(vQ, vQ); if (r > 1.) discard; if (vB.z > .5) { float a = exp(-r * 4.) * vB.x; vec3 L = moonAt(vP, .01) * uMoonC * .6; for (int i = 0; i < 5; i++) if (uRay[i].w > .01) L += rayAt(i, vP, .01) * .8; vec3 l = uCan.xyz - vP; L += FIRE * uCan.w * .20 / (dot(l, l) + .15); o = vec4(L * a, 0.); return; }
-  float d = fbm(vQ * 1.6 + vB.y * 9. + vB.w) * exp(-r * 2.4) * (1. - r), a = clamp(d * vB.x * 2., 0., .8); vec3 l = uCan.xyz - vP; vec3 L = uAmbU * 3. + moonAt(vP, .02) * uMoonC * .35 + uSky * vB.z * 2.6 + FIRE * uCan.w * .10 / (dot(l, l) + .12); o = vec4(L * vec3(1.5, 1.5, 1.6) * a, a * .55); }`],
+void main() { vec2 q = vec2(gl_VertexID % 2, gl_VertexID / 2) * 2. - 1.; vQ = q; vB = aB; float t = aB.y, c = cos(t), s = sin(t); vec2 r = vec2(c * q.x - s * q.y, s * q.x + c * q.y) * aA.w; vP = aA.xyz + uCX * r.x + uCY * r.y; gl_Position = uVP * vec4(vP, 1.); }`, `${COMMON}
+in vec2 vQ; in vec4 vB; in vec3 vP; out vec4 o; void main() { float r = dot(vQ, vQ); if (r > 1.) discard; if (vB.z > .5) { float a = exp(-r * 4.) * vB.x; vec3 L = moonAt(vP, .01) * uMoonC * .6 + uSky * 1.1; for (int i = 0; i < 5; i++) if (uRay[i].w > .01) L += rayAt(i, vP, .01) * .8; vec3 l = uCan.xyz - vP; L += FIRE * uCan.w * .20 / (dot(l, l) + .15); o = vec4(L * a, 0.); return; }
+  float d = fbm(vQ * 1.6 + vB.y * 9. + vB.w) * exp(-r * 2.4) * (1. - r), a = clamp(d * vB.x * 2., 0., .8); vec3 l = uCan.xyz - vP; vec3 L = uAmbU * 3. + moonAt(vP, .02) * uMoonC * .35 + FIRE * uCan.w * .10 / (dot(l, l) + .12); o = vec4(L * vec3(1.5, 1.5, 1.6) * a, a * .55); }`],
 
   air: [`out vec3 vD; out vec2 vU; uniform vec3 uCX, uCY, uCZ; uniform vec2 uTan, uShift; void main() { vec2 q = vec2(gl_VertexID % 2, gl_VertexID / 2) * 4. - 1.; vU = q * .5 + .5; vD = -uCZ + uCX * (q.x + uShift.x) * uTan.x + uCY * (q.y + uShift.y) * uTan.y; gl_Position = vec4(q, 0., 1.); }`, `${COMMON}
 in vec3 vD; in vec2 vU; out vec4 o; uniform highp sampler2D uDepth;
@@ -272,7 +291,9 @@ void main() {
   for (int i = 0; i < 5; i++) if (uRay[i].w > .01) {
     vec3 D = uRay[i].xyz, n = vec3(-uWinA[i].x, 0., uWinA[i].y), x = vec3(uWinA[i].y, 0., uWinA[i].x); float k = dot(D, n), t0 = (-(uWinBox.w + .19) - dot(uEye, n)) / k, t1 = -dot(d, n) / k, lo = 0., hi = end;
     span((dot(uEye, x) + dot(D, x) * t0) / uWinBox.x, (dot(d, x) + dot(D, x) * t1) / uWinBox.x, lo, hi); span((uEye.y + D.y * t0 - uWinBox.z) / uWinBox.y, (d.y + D.y * t1) / uWinBox.y, lo, hi); if (t1 > 0.) lo = max(lo, -t0 / t1); else hi = min(hi, -t0 / min(t1, -1e-5));
-    if (hi > lo) { float dt = (hi - lo) / 7., j = ign(gl_FragCoord.xy + float(i) * 3.), m = dot(d, D), ph = .55 / pow(1.36 - 1.2 * m, 1.5) * .30 + .16; vec3 c = vec3(0.); for (int q = 0; q < 7; q++) { vec3 p = uEye + d * (lo + (float(q) + j) * dt); float w = smoothstep(.55, 1.5, p.y + 1.1) * exp(-.10 * max(0., t0 + t1 * (lo + (float(q) + j) * dt))); c += rayAt(i, p, .028) * w * (.62 + .76 * vn(vec2(p.x + p.z, p.y * .7) * 1.6 + vec2(uTime * .06, uTime * -.035))); } s += c * dt * ph * uDust * 3.4; } }
+    if (hi > lo) { float dt = (hi - lo) / 7., j = ign(gl_FragCoord.xy + float(i) * 3.), m = dot(d, D), ph = .55 / pow(1.36 - 1.2 * m, 1.5) * .30 + .52; vec3 c = vec3(0.); for (int q = 0; q < 7; q++) { vec3 p = uEye + d * (lo + (float(q) + j) * dt); float w = smoothstep(.55, 1.5, p.y + 1.1) * exp(-.10 * max(0., t0 + t1 * (lo + (float(q) + j) * dt))); c += rayAt(i, p, .028) * w * (.62 + .76 * vn(vec2(p.x + p.z, p.y * .7) * 1.6 + vec2(uTime * .06, uTime * -.035))); } c = max(mix(vec3(dot(c, vec3(.33))), c, 1.5), 0.); s += c * dt * ph * uDust * 7.5; }
+    // and the glow that hangs in front of the glass itself, in its own colours: anyone nearer than the window stands dark against it
+    vec3 q = vec3(uWinA[i].x, 0., -uWinA[i].y) * (uWinBox.w - .55) + vec3(0., uWinBox.z + .1, 0.) - uEye; float b = dot(q, d), h = length((q - d * b) * vec3(1., .62, 1.)), far = smoothstep(b - .9, b + .5, end); if (b > 0.) { vec3 g = pow(textureLod(uGlass, vec3(.5 + .22 * clamp(dot(d * b - q, x), -1., 1.), .5 - .16 * clamp(d.y * b - q.y, -2., 2.), i), 6.).rgb, vec3(1.25)); g = max(mix(vec3(dot(g, vec3(.33))), g, 2.1), 0.); s += g * uRay[i].w * far * uDust * (1.5 * exp(-h * h * .34) * smoothstep(.2, 1.5, h) + 1.2 / (1. + h * h * 1.3)); } }
   #define GLOW(P, W) { vec3 q = P - uEye; float b = dot(q, d), h = sqrt(max(dot(q, q) - b * b, 1e-4)); s += FIRE * (W) * uDust * .115 * (atan((end - b) / h) + atan(b / h)) / (h + .10); }
   GLOW(uCan.xyz, uCan.w * .30) for (int i = 0; i < ${TORCHES}; i++) GLOW(uTorch[i].xyz, uTorch[i].w * .55)
   if (uLan.w > 0.) { vec3 q = uLan.xyz - uEye; float b = dot(q, d), h = sqrt(max(dot(q, q) - b * b, 1e-4)); s += uLanC * uLan.w * uDust * .30 * (atan((end - b) / h) + atan(b / h)) / (h + .03); }
@@ -428,6 +449,11 @@ export class Gfx {
     if (s.shards) { u = this.use('shard'); this.lights(u, s); gl.bindTexture(gl.TEXTURE_2D, this.bodyTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, 8, gl.RGBA, gl.FLOAT, s.shards); this.bind(10, this.bodyTex, u.uBody); gl.uniformMatrix4fv(u.uVP, false, c.vp); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.bindVertexArray(this.shard.vao); gl.drawElements(gl.TRIANGLES, this.shard.count, gl.UNSIGNED_SHORT, 0); gl.bindVertexArray(this.empty); }
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     if (s.puffs.count) { u = this.use('puff'); this.lights(u, s); gl.uniformMatrix4fv(u.uVP, false, c.vp); gl.uniform3fv(u.uCX, c.x); gl.uniform3fv(u.uCY, c.y); if (!this.puff) { this.puff = { vao: gl.createVertexArray(), b: gl.createBuffer() }; gl.bindVertexArray(this.puff.vao); gl.bindBuffer(gl.ARRAY_BUFFER, this.puff.b); gl.bufferData(gl.ARRAY_BUFFER, s.puffs.data.byteLength, gl.DYNAMIC_DRAW); for (let i = 0; i < 2; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 32, i * 16); gl.vertexAttribDivisor(i, 1); } } gl.bindVertexArray(this.puff.vao); gl.bindBuffer(gl.ARRAY_BUFFER, this.puff.b); gl.bufferSubData(gl.ARRAY_BUFFER, 0, s.puffs.data, 0, s.puffs.count * 8); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, s.puffs.count); gl.bindVertexArray(this.empty); }
+    if (s.wind?.parts.length) {
+      u = this.use('wind'); this.lights(u, s); gl.uniformMatrix4fv(u.uVP, false, c.vp);
+      if (!this.gale) { this.gale = { vao: gl.createVertexArray(), b: gl.createBuffer() }; gl.bindVertexArray(this.gale.vao); gl.bindBuffer(gl.ARRAY_BUFFER, this.gale.b); gl.bufferData(gl.ARRAY_BUFFER, s.wind.data.byteLength, gl.DYNAMIC_DRAW); [[3, 0], [4, 3], [3, 7]].forEach(([n, at], i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, EACH * 4, at * 4); }); const ix = new Uint16Array(MOST * ROWS * COLS * 6); let k = 0; for (let j = 0; j < MOST * ROWS - 1; j++) for (let i = 0; i < COLS; i++) { const q = j * COLS + i, e = i < COLS - 1 ? 1 : 0; ix.set([q, q + e, q + COLS, q + e, q + COLS + e, q + COLS], k); k += 6; } gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ix, gl.STATIC_DRAW); }
+      gl.bindVertexArray(this.gale.vao); gl.bindBuffer(gl.ARRAY_BUFFER, this.gale.b); gl.bufferSubData(gl.ARRAY_BUFFER, 0, s.wind.data, 0, s.wind.corners * EACH); for (const [from, rows] of s.wind.parts) gl.drawElements(gl.TRIANGLES, (rows - 1) * COLS * 6, gl.UNSIGNED_SHORT, from * 6 * 2); gl.bindVertexArray(this.empty);
+    }
     gl.blendFunc(gl.ONE, gl.ONE); u = this.use('flame'); gl.uniformMatrix4fv(u.uVP, false, c.vp); gl.uniform3fv(u.uCX, c.x); for (const f of s.flames) { gl.uniform4fv(u.uAt, f.at); gl.uniform4fv(u.uF, f.f); gl.uniform1f(u.uBig, f.big ? 1 : 0); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
     gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.ms); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.flat.fb); gl.blitFramebuffer(0, 0, this.W, this.H, 0, 0, this.W, this.H, gl.COLOR_BUFFER_BIT, gl.NEAREST); gl.blitFramebuffer(0, 0, this.W, this.H, 0, 0, this.W, this.H, gl.DEPTH_BUFFER_BIT, gl.NEAREST); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.ms); gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);

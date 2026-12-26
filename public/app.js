@@ -3,9 +3,10 @@ import { Net } from '/net.js';
 import { Film, prepare } from '/films.js';
 import { FEEL, Popup, calm, glide, now, trade } from '/motion.js';
 import { ICONS } from '/icons.js';
+import { ink, pots } from '/ink.js';
 import { makeBoard } from '/board.js';
 import { Clip, clipFor, fetchClip } from '/clips.js';
-import { Gate, ENTER } from '/gate.js';
+import { Gate, gateFilm } from '/gate.js';
 import { preload } from '/gl.js';
 import { Sound } from '/audio.js';
 import { ROLES, SIDES, SETUP, OMENS, ENDINGS, RULES } from '/copy.js';
@@ -90,13 +91,17 @@ function put(el, html) {
 
 function person(id, { tag = 'li', cls = '', note = '', mark = '', attrs = '' } = {}) {
   const p = S.players.find((x) => x.id === id);
-  const bits = [note, S.game?.lantern?.holder === id && S.game.phase !== 'end' ? (id === S.you ? 'have the lantern' : 'has the lantern') : '', p && !p.online && !p.stand ? 'lost connection' : '', p?.stand ? 'bot standing in' : ''].filter(Boolean);
-  const inner = `<span>${named(id)}${bits.length ? `<small>${bits.join(', ')}</small>` : ''}</span>${mark ? `<span class="mark">${mark}</span>` : ''}`;
+  const line = p && !p.online && !p.stand ? 'lost connection' : p?.stand ? 'bot standing in' : note; // one line: the most pressing thing
+  const lamp = !mark && S.game?.lantern?.holder === id && S.game.phase !== 'end' ? `<span class="lamp" role="img" aria-label="${id === S.you ? 'have' : 'has'} the lantern">${ICONS.lantern}</span>` : '';
+  const inner = `<span>${named(id)}${line ? `<small>${line}</small>` : ''}</span>${lamp}${mark ? `<span class="mark">${mark}</span>` : ''}`;
   return tag === 'button' ? `<li><button class="person ${cls}" ${attrs}>${inner}</button></li>` : `<li class="person ${cls}">${inner}</li>`;
 }
 
-// How the windows someone guarded turned out, e.g. "windows 1 and 2 held, 3 broken".
-const record = (id) => { const of = (r) => S.game.windows.flatMap((l, i) => (l.result === r && l.party.includes(id) ? [i + 1] : [])), h = of('held'), b = of('broken'), one = h.length ? h : b; return one.length ? `window${one.length > 1 ? 's' : ''} ${listed(one)} ${h.length ? 'held' : 'broken'}${h.length && b.length ? `, ${listed(b)} broken` : ''}` : ''; };
+// The windows someone has guarded: small numbered arches, lit if the window held and red if it broke.
+const record = (id) => {
+  const been = S.game.windows.flatMap((l, i) => (l.result && l.party.includes(id) ? [[i + 1, l.result]] : []));
+  return been.length ? `<span class="record" role="img" aria-label="guarded ${listed(been.map(([n, r]) => `window ${n}, which ${r === 'held' ? 'held' : 'broke'}`))}">${been.length < 4 ? 'guarded' : ''}${been.map(([n, r]) => `<i class="${r}">${n}</i>`).join('')}</span>` : '';
+};
 
 // If the game is stuck on someone whose phone has gone, whoever runs the room can let a bot play for them.
 function standIns(ids) {
@@ -153,7 +158,8 @@ function lit(open) {
   </div>`;
 }
 const picture = (role) => `<img src="/art/${role}.webp" alt="" width="480" height="640" draggable="false">`;
-const vista = (name, cls = '') => `<img class="vista ${cls}" src="/art/${name}.webp" alt="">`;
+// A picture in what is left of the page. It never moves by itself: Safari loses its place if it does.
+const vista = (name, cls = '') => `<div class="vista ${cls}" aria-hidden="true"><img src="/art/${name}.webp" alt=""></div>`;
 const holdButton = () => `<button class="btn hold ${ui.seen ? 'line' : ''}" data-hold>${ui.open ? 'Let go to hide' : 'Hold to open'}</button>`;
 
 // ------------------------------------------------------------------- screens
@@ -369,25 +375,34 @@ function why(g) {
   }[g.reason];
 }
 
+// Until the glass has given its answer, nothing else on a screen may.
+const unsaid = (g) => g?.phase === 'nightResult' && ui.reveal !== ui.key;
+const windowsNow = (g) => g?.windows.map((l, i) => (unsaid(g) && i === g.window ? { ...l, result: null } : l));
+
+// Every guard and every vote so far, as a clerk would have written it down: names in brown ink, votes to send in blue,
+// votes to hold in red, and a seal on each window that's settled.
 function log() {
-  const g = S.game;
-  const rows = g.windows.map((l, i) => {
+  const g = S.game, rows = windowsNow(g).map((l, i) => {
     if (!l.proposals.length) return '';
-    const head = l.result ? `${l.result === 'held' ? 'Held' : 'Broken'}, ${l.breaks === 0 ? 'no blows' : plural(l.breaks, 'blow')}` : 'Tonight';
-    const tries = l.proposals.map((p) => {
-      const no = p.votes ? g.seats.filter((s) => !p.votes[s]) : null;
-      return `<li><b>${p.leader === S.you ? 'You' : esc(nameOf(p.leader))} picked ${p.leader === S.you ? listNames(p.party).replace(/^you/, 'yourself') : listNames(p.party)}.</b> ${p.approved ? 'Sent' : 'Held back'}, ${p.yes} to ${p.no}.
-        ${no === null ? 'Incense hid the votes.' : no.length ? `${cap(listNames(no))} voted to hold.` : 'Nobody voted to hold.'}</li>`;
+    const newest = !l.result && !g.windows[i + 1]?.proposals.length;
+    const tries = l.proposals.map((p, k) => {
+      const said = (yes) => { const who = g.seats.filter((s) => p.votes[s] === yes); return who.length ? `<p class="${yes ? 'for' : 'against'}">${ink(yes ? 'tick' : 'cross', i * 3 + k)}<span><span class="sr">${yes ? 'To send' : 'To hold'}: </span>${cap(listNames(who))}</span></p>` : ''; };
+      return `<li class="${newest && k === l.proposals.length - 1 ? 'fresh' : ''}"><p><b>${p.leader === S.you ? 'You' : esc(nameOf(p.leader))}</b> picked ${p.leader === S.you ? listNames(p.party).replace(/^you/, 'yourself') : listNames(p.party)}.</p>
+        ${p.votes ? said(true) + said(false) : `<p class="veiled">${ink('blot', k)}<span>Incense hid the votes.</span></p>`}
+        <p class="sum ${p.approved ? '' : 'refused'}"><b>${p.approved ? 'Sent' : 'Held back'}, ${p.yes} to ${p.no}${ink('line', i + k)}</b></p></li>`;
     }).join('');
     const light = g.lantern?.lights.find((x) => x.window === i);
-    const shone = light ? `<li><b>${named(light.by)} checked ${light.on === S.you ? 'you' : esc(nameOf(light.on))} with the lantern.</b></li>` : '';
-    return `<section><h3>Window ${i + 1}. ${head}</h3><ul class="log">${tries}${shone}</ul></section>`;
+    const shone = light ? `<li class="lit"><p>${named(light.by)} checked ${light.on === S.you ? 'you' : esc(nameOf(light.on))} with the lantern.</p></li>` : '';
+    return `<section><h3><b>${i + 1}</b><span>Window ${i + 1}<small>${l.result ? `${l.result === 'held' ? 'Held' : 'Broken'}, ${l.breaks === 0 ? 'no blows' : plural(l.breaks, 'blow')}` : 'Tonight'}</small></span>${l.result ? `<img src="/art/seal-${l.result}.webp" alt="">` : ''}</h3><ul>${tries}${shone}</ul></section>`;
   }).join('');
-  return rows || '<p>No votes yet. Every guard and every vote will be listed here.</p>';
+  return `<div class="paper">${rows || '<p class="none">Nothing is written here yet. Every guard and every vote will be.</p>'}</div>`;
 }
 
+// What is behind the page is up to each player: the hall, out of focus, or a brick wall in the dark.
+const backs = () => `<fieldset class="backs"><legend>Behind the game</legend>${[['hall', 'The hall', 'Everyone at the table, blurred'], ['wall', 'Brick wall', 'Dark, and nothing moves']].map(([k, t, d]) => `<button class="back" type="button" data-do="back" data-back="${k}" aria-pressed="${haze.back === k}"><i class="${k}"></i><b>${t}</b><span>${d}</span></button>`).join('')}</fieldset>`;
+
 const sheets = {
-  sound: () => ['Sound', `
+  settings: () => ['Settings', `${S?.screen ? '' : backs()}
     <label class="toggle plain"><b>Music on this ${S?.screen ? 'screen' : 'phone'}</b><span>A different piece for each part of the game.</span><input type="checkbox" role="switch" data-sound="music" ${sound.music ? 'checked' : ''}></label>
     <label class="toggle plain"><b>Sound effects on this ${S?.screen ? 'screen' : 'phone'}</b><span>Glass, bells, wind and footsteps.</span><input type="checkbox" role="switch" data-sound="effects" ${sound.effects ? 'checked' : ''}></label>
     ${S && S.control ? `<label class="toggle plain"><b>Play on everyone’s phone</b><span>Turn this on if you’re not in the same room. At one table, leave it off so ${S.screens ? 'the big screen' : 'one phone'} is the only speaker.</span><input type="checkbox" role="switch" data-sound="all" ${S.soundAll ? 'checked' : ''}></label>` : ''}
@@ -418,15 +433,16 @@ const sheets = {
 
 // -------------------------------------------------------------------- render
 
-const board = makeBoard({ esc, nameOf: (id) => nameOf(id), listed, plural, btn, picture, standIns, cap, omenNote, why });
+pots();
+const board = makeBoard({ ink, esc, nameOf: (id) => nameOf(id), listed, plural, btn, picture, standIns, cap, omenNote, why });
 const place = () => inviteUrl().replace(/^https?:\/\//, '').replace(/\/\w+$/, '');
 const candles = ({ total, left }) => `<div class="candles" role="img" aria-label="${plural(left, 'candle')} left of ${total}">${Array.from({ length: total }, (_, i) => `<i class="candle ${i >= left ? 'spent' : ''}"></i>`).join('')}</div>`;
 
-// The dock sits under your thumb. Rules and Sound never move, so your hand can learn where they are.
+// The dock sits under your thumb. Rules and Settings never move, so your hand can learn where they are.
 function renderDock() {
-  const g = S?.game, playing = !!g?.me && g.phase !== 'end', quiet = !(sound.music || sound.effects);
+  const g = S?.game, playing = !!g?.me && g.phase !== 'end';
   const key = (act, icon, label, { off = false, on = ui.sheet === act } = {}) => `<button class="key" data-do="${act}" ${off ? 'aria-disabled="true"' : ''} aria-expanded="${on}">${ICONS[icon]}<span>${label}</span></button>`;
-  const same = [key('rules', 'rules', 'Rules'), key('sound', quiet ? 'mute' : 'sound', 'Sound')];
+  const same = [key('rules', 'rules', 'Rules'), key('settings', 'settings', 'Settings')];
   let keys, main = '';
   if (!S) keys = [key('films', 'endings', 'Endings'), ...same];
   else if (S.screen) {
@@ -453,7 +469,15 @@ function spot(el) {
 // ---------------------------------------------------------------- behind every phone
 // The hall again, small and out of focus. The server says how long each moment has lasted,
 // so every phone and the big screen show the same people doing the same things together.
-const veilBox = $('#veil'), haze = { hall: null, state: 'none' };
+const veilBox = $('#veil'), haze = { hall: null, state: 'none', back: 'hall' }, BACK = 'thornglass-back';
+try { if (localStorage.getItem(BACK) === 'wall') haze.back = 'wall'; } catch { /* it just won't be remembered */ }
+root.classList.toggle('bricks', haze.back === 'wall');
+function setBack(back) {
+  if (haze.back === back) return;
+  haze.back = back; root.classList.toggle('bricks', back === 'wall'); renderSheet();
+  try { localStorage.setItem(BACK, back); } catch { /* it just won't be remembered */ }
+  if (S && !S.screen) { if (back === 'hall') renderVeil(ui.key); else setTimeout(() => { if (haze.back === 'wall' && haze.hall) haze.hall.paused = true; }, 1000); } // it fades first, then rests
+}
 const settled = () => calm() || !!navigator.connection?.saveData; // a still picture will do
 let began = 0; // kept for a moment after leaving, while the hall is still fading out
 const lasted = () => (performance.now() - (began = S?.began ?? began)) / 1000;
@@ -470,6 +494,7 @@ function readyVeil() {
   }).catch((e) => { console.info('A still picture will do behind the page:', e.message); haze.hall?.stop(); haze.hall = null; haze.state = 'failed'; });
 }
 function renderVeil(key) {
+  if (haze.back === 'wall') return; // nobody would see it
   readyVeil();
   const hall = haze.hall;
   if (haze.state !== 'ready' || settled()) return;
@@ -617,8 +642,7 @@ function render() {
   if (hall) openHall(); else if (look.state !== 'none') closeHall();
 
   // Keep the row of windows from giving the result away before the glass does.
-  const secret = g?.phase === 'nightResult' && ui.reveal !== key;
-  const shown = g?.windows.map((l, i) => (secret && i === g.window ? { ...l, result: null } : l));
+  const shown = windowsNow(g);
   const tally = (k) => shown.filter((x) => x.result === k).length;
 
   if (!g) put(bar, big ? `<div class="when"><b>Thornglass</b></div>` : S ? `<div class="when"><b>Waiting room</b><span>${S.players.length} of ${S.limits.max} here</span></div>` : '');
@@ -689,8 +713,9 @@ function render() {
 function walkIn(big, hall) {
   if (ui.walking) return;
   ui.walking = true; root.classList.add('passing'); document.activeElement?.blur?.(); if (!big) { root.classList.add('hazy'); renderVeil('lobby'); }
-  const quick = S.game && S.game.phase !== 'end' ? 1.7 : 1, inside = () => root.classList.remove('passing');
-  const through = () => { sound.play('gate'); gate.open(big ? [] : [veilBox], { quick }).then(inside); };
+  const quick = S.game && S.game.phase !== 'end' ? 1.35 : 1, inside = () => root.classList.remove('passing');
+  const cover = (on) => { for (const h of [look.hall, haze.hall]) if (h && (h === look.hall || (!h.onFirst && !ui.fate))) h.blind = on; }; // nobody can see the hall during the walk, so it needn't be drawn
+  const through = () => { cover(true); gate.open(big ? [] : [veilBox], { quick, begun: (rate) => sound.play('gate', { rate }), nearly: () => cover(false) }).then(inside); };
   if (big && hall) { gate.wait(true); ui.enter = through; } else setTimeout(through, 180);
   setTimeout(() => { ui.walking = false; gate.shut = false; if (S) render(); else { inside(); toHome(); } }, 300);
 }
@@ -719,7 +744,7 @@ function playEnding(reason, text) {
   const el = ending.querySelector('.screen'), fresh = !ending.open;
   el.replaceChildren();
   el.style.backgroundImage = '';
-  if (fresh) ending.showModal();
+  if (fresh) { ending.showModal(); ending.focus({ preventScroll: true }); ending.scrollTop = 0; }
   const veil = glide(ending, {}, { ...(fresh && { from: { opacity: 0 } }), ...FEEL.veil });
   sound.scene(null);
   const options = { thorns: g?.thorns ?? 3 };
@@ -857,7 +882,8 @@ async function share() {
 }
 
 const actions = {
-  sound: () => openSheet('sound'),
+  settings: () => openSheet('settings'),
+  back: ({ back }) => setBack(back),
   join: () => enter('join'),
   create: () => enter('create'),
   rejoin: () => net.send({ t: 'resume', ...net.saved }) || toast('Can’t reach the server yet. Try again in a moment.'),
@@ -1027,11 +1053,19 @@ if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
     if (S) render();
   }).catch(() => {});
 }
+// An iPhone slides the page up to make room for its keyboard, and doesn't always slide it back.
+// Is there more of the page underneath the buttons?
+const below = () => view.classList.toggle('more', view.scrollHeight - view.scrollTop - view.clientHeight > 8);
+view.addEventListener('scroll', below, { passive: true }); { const watch = new ResizeObserver(below); watch.observe(view); watch.observe(stage); }
+addEventListener('focusout', () => setTimeout(() => { if (!document.activeElement?.matches?.('input')) scrollTo(0, 0); }, 60));
+// Rings round things are for people using a keyboard, not a finger.
+addEventListener('keydown', (e) => { if (/^(Tab|Arrow)/.test(e.key)) root.classList.add('keyed'); });
+addEventListener('pointerdown', () => root.classList.remove('keyed'), true);
 // Someone reloading the page in the middle of a game is already inside.
 if (net.seat) { root.classList.add('passing', 'hazy'); gate.shut = false; gate.root.classList.add('through'); setTimeout(() => { if (!S) { root.classList.remove('passing', 'hazy'); gate.close(); } }, 2500); }
 render();
 // The gate appears once its pictures are here, so nothing jumps.
-Promise.all([innerWidth / innerHeight >= 16 / 25 ? 'gate-wide' : 'gate', 'gate-door', 'flames'].map((n) => { const i = new Image(); i.src = `/art/${n}.webp`; return i.decode(); })).catch(() => {}).then(() => root.classList.add('lit'));
-new Image().src = '/art/rays.webp';
+Promise.all([gateFilm(), `${gateFilm()}-high`, 'torch'].map((n) => { const i = new Image(); i.src = `/art/${n}.webp`; return i.decode(); })).catch(() => {}).then(() => root.classList.add('lit'));
+if (!net.seat) setTimeout(() => gate.ready(), 300);
 // Fetch the table while people are still typing their names, so it is there the moment they sit down.
 if (!roomy.matches) setTimeout(() => (window.requestIdleCallback ?? setTimeout)(readyVeil), 1200);

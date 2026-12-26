@@ -122,13 +122,22 @@ def build():
     s['bats'] = np.stack([L, R])
     # a heavy chair pushed over flagstones on two of its legs
     d = 1.25; q = creak(d, 77, (46, 92), (190, 420, 870, 1700)); e = np.sin(np.pi * np.linspace(0, 1, len(q))) ** .5; r = band(np.random.default_rng(78).normal(0, 1, len(q)), 500, 3800) * (.5 + .5 * np.abs(band(np.random.default_rng(79).normal(0, 1, len(q)), 4, 22) * 3)); s['scrape'] = q * .7 * e + r * .35 * e
-    # the castle gate: the bar comes up, the hinges take the weight, and tons of oak swing back against the wall
-    d = 3.4; n = int(d * SR); y = np.zeros(n); a = iron(.7) * .35; y[:len(a)] += a; a = rock(88, 14, .4) * .8; k = int(.16 * SR); y[k:k + len(a)] += a
-    for at, dur, f, body, v in ((.34, 1.9, (7, 19), (92, 168, 300, 540), 1.), (.62, 1.5, (12, 30), (140, 262, 470, 900), .55)): a = creak(dur, int(200 * dur), f, body) * v; k = int(at * SR); a = a / max(1e-9, np.abs(a).max()) * v; y[k:k + len(a)] += a[:n - k]
-    t = np.arange(n) / SR; y += band(np.random.default_rng(80).normal(0, 1, n), 28, 95) * 3.2 * np.clip((t - .3) / .5, 0, 1) * np.clip((2.5 - t) / .5, 0, 1); a = rock(58, 15, .6) * 1.3; k = int(2.28 * SR); y[k:k + len(a)] += a; s['gate'] = y
+    # going in at the castle gate, in time with the film of it: the bar comes up, the hinges take the weight, tons of oak swing back against the
+    # wall, and you walk in over wet cobbles and then flagstones, with the passage answering more with every step and a great fire getting nearer
+    d = 5.25; n = int(d * SR); y = np.zeros(n); far = np.zeros(n); t = np.arange(n) / SR; g = np.random.default_rng(90)
+    def lay(to, a, at, v=1.): k = int(at * SR); a = a[:n - k]; to[k:k + len(a)] += a * v
+    lay(y, iron(.7), 0, .35); lay(y, rock(88, 14, .4), .16, .8)
+    for at, dur, f, body, v in ((.34, 1.95, (7, 19), (92, 168, 300, 540), 1.), (.62, 1.55, (12, 30), (140, 262, 470, 900), .55)): a = creak(dur, int(200 * dur), f, body) * v; lay(y, a / max(1e-9, np.abs(a).max()), at, v)
+    y += band(np.random.default_rng(80).normal(0, 1, n), 28, 95) * 3.2 * np.clip((t - .3) / .5, 0, 1) * np.clip((2.6 - t) / .5, 0, 1); lay(y, rock(58, 15, .6), 2.34, 1.3); lay(y, iron(.9), 2.36, .16); lay(far, rock(58, 15, .6), 2.34, .9); lay(far, creak(1.6, 311, (7, 19), (92, 168, 300, 540)), .5, .05)
+    for i, at in enumerate((1.78, 2.22, 2.65, 3.09, 3.52, 3.95, 4.39, 4.82)):
+        a = step(140 + i); k = np.arange(len(a)) / SR; wet = band(g.normal(0, 1, len(a)), 1800, 7500) * np.exp(-((k - .035) / .022) ** 2) * (.30 if at < 4.2 else .08); flag = rock(150 + 14 * (i % 2), 300 + i, .3) * (.10 if at < 4.2 else .24); a = a * .95 + wet; a[:len(flag)] += flag[:len(a)]; lay(y, a, at, .95 + .07 * i); lay(far, a, at, .16 + .10 * i)
+    ir = g.normal(0, 1, (2, int(1.1 * SR))) * np.exp(-np.arange(int(1.1 * SR)) / SR / .22); ir = band(ir, 180, 3600); ir /= np.sqrt((ir ** 2).sum(1, keepdims=True)); N = 1 << int(np.ceil(np.log2(n + ir.shape[1]))); room = np.fft.irfft(np.fft.rfft(far, N) * np.fft.rfft(ir, N), N)[:, :n]
+    roar = band(g.normal(0, 1, (2, n)), 60, 520) * (1 + .5 * np.sin(2 * np.pi * 3.1 * t) * np.sin(2 * np.pi * 1.3 * t)); snap = np.zeros((2, n))
+    for _ in range(46): k = g.uniform(1.4, 5.1); q = int(.012 * SR); i = int(k * SR); c = g.normal(0, 1, q) * np.exp(-np.arange(q) / SR / g.uniform(.0008, .003)); p_ = g.uniform(.2, 1.37); snap[0, i:i + q] += c[:n - i] * np.cos(p_) * g.uniform(.1, 1); snap[1, i:i + q] += c[:n - i] * np.sin(p_) * g.uniform(.1, 1)
+    near = np.clip((t - .9) / 4.0, 0, 1) ** 1.7 * np.clip((d - t) / .55, 0, 1); s['gate'] = np.stack([y, y]) * np.clip((d - t) / .12, 0, 1) + room * 2.0 * np.clip((d - t) / .3, 0, 1) + roar * near * .75 + band(snap, 900, 9000) * near * .5
     return s
 
-LEVEL = dict(bats=.5, scrape=.34, gate=.7, lantern=.55, tink=.55, smash=.6, stone=.75, puff=.5, gust=.45, creak=.5, tap=.4, seal=.6, shutter=.5, shut=.55, toll=.55, deal=.5, send=.5, back=.6, held=.62, lost=.72, yours=.42, steps=.5, whoosh=.7, hammer=.85)
+LEVEL = dict(bats=.5, scrape=.34, gate=.75, lantern=.55, tink=.55, smash=.6, stone=.75, puff=.5, gust=.45, creak=.5, tap=.4, seal=.6, shutter=.5, shut=.55, toll=.55, deal=.5, send=.5, back=.6, held=.62, lost=.72, yours=.42, steps=.5, whoosh=.7, hammer=.85)
 if __name__ == '__main__':
     out, table, at = [], {}, .25
     out.append(np.zeros((2, int(.25 * SR))))

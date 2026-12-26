@@ -4,9 +4,9 @@ A medieval party game of secret roles for 5 to 10 people. Everyone joins from th
 
 Five stained-glass windows keep the dark out of a chapel. The Vigil needs three of them to hold. The Thorns, hidden among them, need three of them broken. Pick guards, vote, bluff, and work out who to trust. If the Vigil gets there, the Breaker has one last swing: name the Glazier and the Thorns steal the win.
 
-![Phone screens from the game: the castle gate, the doors opening, the waiting room, a vote, a window breaking and an ending](docs/screens.png)
+![Phone screens from the game: the castle gate, the doors opening, a vote, its result, the votes written on parchment, a window that held and an ending](docs/screens.png)
 
-The first page is the castle gate. When you go in, the doors swing open, light pours out, and you walk through it into the hall.
+The first page is a castle gatehouse at night. When you go in, the oak doors swing back, light comes out over the wet cobbles, and you walk under the portcullis and down a vaulted passage into it. It takes five seconds. Tap to skip it.
 
 ## Put it online
 
@@ -22,14 +22,14 @@ On the free plan the game goes to sleep after 15 quiet minutes, so the first vis
 
 Open the game's address on an iPad, a laptop or anything else with a large screen, and press **Open the big screen**. It opens a room with a QR code for everyone to scan, and gives the screen a seat in the hall:
 
-![The big screen just after a vote fails: ten people round a candlelit table, five stained-glass windows, hands raised for and thumbs turned down against](docs/big-screen.png)
+![The big screen just after a vote: people round a candlelit table under stained-glass windows, a gold edge round each name, and every vote so far written on a sheet of parchment](docs/big-screen.png)
 
-- **Everyone at the table is a player.** Each time a person joins, someone walks in pushing a chair, sets it down, goes round it and takes their place. They chat, drink, look at whoever is talking, point at the people they pick, and turn over their votes: a raised hand to send the guard, a thumb down to hold it back.
+- **Everyone at the table is a player.** Each time a person joins, someone walks in pushing a chair, sets it down, goes round it and takes their place. They chat, drink, look at whoever is talking, point at the people they pick, and turn over their votes: a raised hand to send the guard, and a shake of the head, a hand waved low or folded arms to hold it back. Everyone has their own way of doing it.
 - **Five candles, five chances.** Each failed vote sends a draught through the hall and one candle goes out.
-- **Five windows round the room.** The moon shines through the one being guarded tonight. If it holds, its light shines into the hall for the rest of the game. If it breaks, the glass falls into the hall, briars climb in, and so do wind, fog and bats: people duck, shield their faces and swat at them, and it can happen again later.
+- **Five windows round the room.** The moon shines through the one being guarded tonight. If it holds, it blazes in its own colours behind the people sitting under it for the rest of the game. If it breaks, the glass falls into the hall, briars climb in, and so do bats and a cold wind that slips along the walls: people duck, shield their faces and swat at them, and it can happen again later.
 - **The guard carry swords**, the lantern lights up whoever is being checked, and the Breaker has the hammer.
 
-Names and what each person is doing float over their heads. Press **Votes** for a table of every vote so far, which is always there on an iPad held upright. The screen also plays the films and the music, deals the cards, changes the roles, skips a wait, lets a bot stand in for a lost phone and calls the game off.
+Names and what each person is doing float over their heads. A gold edge means that person's answer is in, and a shield means they are on the guard. Press **Votes** for every vote so far, written in ink on a sheet of parchment, which is always there on an iPad held upright. The screen also plays the films and the music, deals the cards, changes the roles, skips a wait, lets a bot stand in for a lost phone and calls the game off.
 
 It never shows anyone's card, because the server never sends it one. How someone moves says nothing about their role.
 
@@ -99,7 +99,7 @@ On an iPad or laptop they are worked out live. That is more than many phones can
 
 There is a different piece of music for waiting, looking at your card, talking it over, voting, standing guard and the last blow, and one for each ending. The glass you hear landing is triggered by the glass you see landing.
 
-**By default only one device plays the shared sound**, so ten phones at one table don't all play at once. That's the big screen if there is one, or else the host's phone. If you're playing from different places, the host can turn on **Play on everyone's phone** under **Sound**. Anyone can switch music or effects on or off for their own phone. Guarding and breaking a window make the same sound, so nobody can listen in.
+**By default only one device plays the shared sound**, so ten phones at one table don't all play at once. That's the big screen if there is one, or else the host's phone. If you're playing from different places, the host can turn on **Play on everyone's phone** under **Settings**. Each player can also choose there what is behind the game on their phone: the hall, blurred, or a dark brick wall. Anyone can switch music or effects on or off for their own phone. Guarding and breaking a window make the same sound, so nobody can listen in.
 
 ## If something goes wrong mid-game
 
@@ -111,10 +111,11 @@ There is a different piece of music for waiting, looking at your card, talking i
 - `src/game.js` has the rules. It decides what each player is allowed to see.
 - `src/rooms.js` handles rooms, seats and timers. `src/bots.js` has the bots.
 - `server.js` serves the page and the live connection.
-- `public/` is what runs on the phone and the big screen. There is no build step. `app.js` is the phone, `board.js` is the big screen, `motion.js` moves everything on the page, `physics.js` moves everything in the films, `gl.js` draws them, `films.js` stages the scenes, `clips.js` plays the filmed ones on phones, `gate.js` opens the castle doors, `bats.js` flies the bats and `audio.js` plays the sound.
+- `public/` is what runs on the phone and the big screen. There is no build step. `app.js` is the phone, `board.js` is the big screen, `motion.js` moves everything on the page, `physics.js` moves everything in the films, `gl.js` draws them, `films.js` stages the scenes, `clips.js` plays the filmed ones on phones, `gate.js` lets you in at the castle, `ink.js` cuts the quill strokes for the votes, `bats.js` flies the bats and `audio.js` plays the sound.
 - `public/hall/` is the 3D hall. `hall.js` decides what everyone does, `people.js` moves them, `arrive.js` brings in someone new, `gfx.js` draws it for a big screen, and `veil.js` draws a light, blurred copy behind each phone's page (about 500 KB).
 - `art/hall/` sculpts the hall. Every face, sword and antler is a formula in C++, turned into triangles by `bake.py`. The two commands are at the top of that file. `lite.py` makes the light copy for phones, and `check.py` goes through a rehearsed game (`rehearse.mjs`) looking for anything that passes through anything else.
-- `art/` holds the Python scripts that paint the stained glass. You only need them to change the pictures: `pip install numpy scipy opencv-python`, then run `python art/roles.py`, `python art/chapel.py`, `python art/scene.py`. `python art/gate.py` and `python art/gate_light.py` make the castle gate (they need `g++`).
+- `art/` holds the Python scripts that paint the stained glass. You only need them to change the pictures: `pip install numpy scipy opencv-python`, then run `python art/roles.py`, `python art/chapel.py`, `python art/scene.py`. `art/parchment.py`, `art/seals.py` and `art/bricks.py` make the parchment, the wax seals and the brick wall.
+- `art/gatehouse.py` draws the castle and films the walk in (it needs `g++` and `ffmpeg`, and about an hour for both films). The commands are at the top of the file.
 - `art/films.py` films the scenes for phones into `public/film/`. Run it again after changing `films.js`, `gl.js` or `physics.js`, and add one to `TAKE` in `clips.js` (needs `ffmpeg` and `pip install playwright`).
 - `sound/` holds the Python scripts that make every instrument, piece and effect from scratch. Run `python sound/music.py` and `python sound/effects.py` (needs `ffmpeg`).
 
@@ -124,4 +125,4 @@ Run the tests with `npm test`. They include checks of the physics against known 
 
 ## Credits
 
-Fonts are [Grenze Gotisch](https://fonts.google.com/specimen/Grenze+Gotisch) and [Alegreya Sans](https://fonts.google.com/specimen/Alegreya+Sans), both under the SIL Open Font License (texts in `public/fonts`). All artwork, music and sound effects were made for this game. QR codes are drawn by [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator), MIT licence.
+Fonts are [Grenze Gotisch](https://fonts.google.com/specimen/Grenze+Gotisch), [Alegreya Sans](https://fonts.google.com/specimen/Alegreya+Sans) and [Meddon](https://fonts.google.com/specimen/Meddon), all under the SIL Open Font License (texts in `public/fonts`). All artwork, music and sound effects were made for this game. QR codes are drawn by [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator), MIT licence.

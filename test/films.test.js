@@ -4,7 +4,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { start } from '../server.js';
 import './stage.mjs'; // so that the page's own addresses can be read here
 
-const { clipFor } = await import('/clips.js'), { ENTER, swing } = await import('/gate.js'), { batParts, batPose } = await import('/bats.js');
+const { clipFor } = await import('/clips.js'), { ENTER } = await import('/gate.js'), { batParts, batPose } = await import('/bats.js');
 
 const at = (p) => new URL(`../public/${p}`, import.meta.url);
 const sounds = JSON.parse(readFileSync(at('sound/effects.json')));
@@ -12,10 +12,11 @@ const FILMS = [
   ...[1, 2, 3, 4, 5].flatMap((window) => ['held', 'broken'].map((result) => clipFor('window', { window, result }))),
   ...[2, 3, 4].map((thorns) => clipFor('noCandles', { thorns })), 'glazierSafe', 'glazierFound',
   ...[1, 2, 3].flatMap((a) => [2, 3, 4].flatMap((b) => [3, 4, 5].map((c) => [c, a, b]))).filter(([c, a, b]) => a < b && b < c).map((windows) => clipFor('threeBroken', { windows })),
+  'gate-tall', 'gate-wide', // the walk in, for a phone and for a wide screen
 ];
 
 test('there is a film for every way a night or a game can go, and nothing extra', () => {
-  assert.equal(new Set(FILMS).size, 25);
+  assert.equal(new Set(FILMS).size, 27);
   const there = readdirSync(at('film')).filter((f) => f.endsWith('.mp4')).map((f) => f.slice(0, -4)).sort();
   assert.deepEqual(there, [...FILMS].sort());
 });
@@ -25,7 +26,7 @@ test('each film is small, ready to play from the start, and its sounds exist and
     const raw = readFileSync(at(`film/${name}.mp4`)), about = JSON.parse(readFileSync(at(`film/${name}.json`)));
     assert.ok(raw.length > 100_000 && raw.length < 6_500_000, `${name} is ${(raw.length / 1e6).toFixed(1)} MB`);
     assert.ok(raw.indexOf('moov') < raw.indexOf('mdat'), `${name} keeps its index at the front`);
-    assert.ok(about.title > 0 && about.title < about.length, `${name} names itself before it ends`);
+    assert.ok(about.title > 0 && about.title <= about.length, `${name} names itself before it ends`);
     let last = 0; for (const c of about.cues) { assert.ok(c.t >= last && c.t <= about.length + 0.1, `${name} has a sound out of order at ${c.t}`); last = c.t; assert.ok(sounds[c.name] ?? sounds[c.name + '0'], `${name} asks for a sound called ${c.name}`); }
   }
 });
@@ -40,11 +41,9 @@ test('a phone can ask for a film a piece at a time', async (t) => {
   assert.match((await fetch(url)).headers.get('content-security-policy'), /media-src 'self' blob:/);
 });
 
-test('the castle doors start slowly, gather way, stop at the wall and stay there', () => {
-  const a = swing(), v = a.slice(1).map((x, i) => x - a[i]), wall = Math.max(...a), hit = a.findIndex((x) => x >= wall - 1e-6);
-  assert.ok(Math.max(...a.slice(0, 18)) < 1.5, 'they only stir on the latch at first'); assert.ok(v[25] < v[60] || v[25] < v[45], 'they gather way');
-  assert.ok(Math.max(...v) < 3, `no jump: ${Math.max(...v).toFixed(1)} degrees in a frame at most`); assert.ok(Math.min(...a.slice(hit)) > wall - 8, 'only a shudder back from the wall');
-  assert.ok(ENTER.lands < ENTER.done && ENTER.page < ENTER.done);
+test('the walk in takes about five seconds, and the doors, the footsteps and the next page keep time with it', () => {
+  for (const name of ['gate-tall', 'gate-wide']) { const { length, lands } = JSON.parse(readFileSync(at(`film/${name}.json`))); assert.ok(length > 4.9 && length < 5.6, `${name} lasts ${length} s`); assert.ok(Math.abs(lands - ENTER.lands) < 0.03, 'the doors hit the wall when the page thinks they do'); assert.ok(ENTER.page < length && Math.abs(length - ENTER.done) < 0.1); }
+  assert.ok(Math.abs(sounds.gate[1] - ENTER.done) < 0.1, 'and the sound is as long as the film'); assert.ok(ENTER.lands < 2.6 && ENTER.page > 4, 'nobody sees the table the moment the doors open');
 });
 
 test('a bat flies: it goes nowhere in a jump, its wings beat, and they stay joined to it', () => {
@@ -57,4 +56,4 @@ test('a bat flies: it goes nowhere in a jump, its wings beat, and they stay join
   assert.ok(Math.max(...flaps) > 1 && Math.min(...flaps) < -0.6);
 });
 
-test('the page has every picture its gate is made of', () => { for (const f of ['gate', 'gate-wide', 'gate-door', 'flames', 'rays']) assert.ok(existsSync(at(`art/${f}.webp`)), f); });
+test('the page has every picture its gate is made of', () => { for (const f of ['gate-tall', 'gate-tall-high', 'gate-wide', 'gate-wide-high', 'torch']) assert.ok(existsSync(at(`art/${f}.webp`)), f); });

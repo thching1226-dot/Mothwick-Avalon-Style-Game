@@ -11,6 +11,10 @@ export function makeBoard(h) {
   const { esc, nameOf, listed, plural, btn, picture, standIns, cap, omenNote } = h;
   const names = (ids) => listed(ids.map((i) => esc(nameOf(i))));
 
+  // Who is on the guard, or being picked for it, carries a shield. A gold line round a name means one thing: that person's answer is in.
+  const SHIELD = '<svg class="shield" viewBox="0 0 20 24" role="img" aria-label="on the guard"><path d="M1.500 2.500Q10 5 18.500 2.500V11q0 8-8.500 12Q1.500 19 1.500 11Z"/><path d="M10 4.200V21M2 10.500h16"/></svg>';
+  const guarding = (g, t) => /picked/.test(t.cls) && /^(propose|vote|voteResult|night|nightResult)$/.test(g.phase);
+
   // One tile a player, always in seating order, so people can find themselves by where they sit.
   let last = []; // who was told what, kept so the hall can hang the same words over people's heads
   function seats(S, tell) {
@@ -21,7 +25,7 @@ export function makeBoard(h) {
       const lost = p && !p.online && !p.stand;
       const small = [t.note, lost ? 'lost connection' : p?.stand ? 'a bot is standing in' : ''].filter(Boolean).join(', ');
       return `<li class="seat ${t.cls ?? ''} ${lost ? 'lost' : ''}"><b>${esc(nameOf(id))}</b><small>${small || '&nbsp;'}</small>
-        <span class="signs">${g.leader === id && g.phase !== 'end' && g.phase !== 'strike' ? '<i class="leads">' + (/^(reveal|propose|vote|voteResult)$/.test(g.phase) ? 'leads' : 'leads next') + '</i>' : ''}${g.lantern?.holder === id && g.phase !== 'end' ? '<img src="/art/lantern.webp" alt="has the lantern">' : ''}</span></li>`;
+        <span class="signs">${guarding(g, t) ? SHIELD : ''}${g.leader === id && g.phase !== 'end' && g.phase !== 'strike' ? '<i class="leads">' + (/^(reveal|propose|vote|voteResult)$/.test(g.phase) ? 'leads' : 'leads next') + '</i>' : ''}${g.lantern?.holder === id && g.phase !== 'end' ? '<img src="/art/lantern.webp" alt="has the lantern">' : ''}</span></li>`;
     }).join('')}</ol>`;
   }
 
@@ -40,7 +44,7 @@ export function makeBoard(h) {
       const p = w.proposals.at(-1);
       return [`<span class="${p.approved ? 'good' : 'bad'}">${p.approved ? 'The guard is sent' : 'Held back'}</span>`,
         `<p>${p.yes} to send, ${p.no} to hold.${p.approved ? '' : ` A candle goes out. ${g.candles.left ? `${g.candles.left} left.` : 'That was the last one.'}`}</p>`,
-        seats(S, (id) => (p.votes ? { cls: p.votes[id] ? 'yes' : 'no', note: p.votes[id] ? 'Send' : 'Hold' } : { note: 'hidden by the incense' })), ''];
+        seats(S, (id) => (p.votes ? { cls: `done ${guard(g, id) ? 'picked' : ''} ${p.votes[id] ? 'yes' : 'no'}`, note: p.votes[id] ? 'Send' : 'Hold' } : { cls: 'done', note: 'hidden by the incense' })), ''];
     },
 
     night: (S, g, w) => [`The guard is at window ${g.window + 1}`, `<p>${names(w.party)} are each secretly choosing to guard it or break it.${w.needs === 2 ? ' This window takes two blows to break.' : ''}</p>`,
@@ -64,21 +68,21 @@ export function makeBoard(h) {
       `<ol class="company" style="--cols:${g.seats.length < 6 ? g.seats.length : Math.ceil(g.seats.length / 2)}">${[...g.seats].sort((a, b) => ROLES[g.roles[b]].side.localeCompare(ROLES[g.roles[a]].side)).map((id) => `<li>${picture(g.roles[id])}<div><b>${esc(nameOf(id))}</b><span class="${ROLES[g.roles[id]].side}">${ROLES[g.roles[id]].name}</span></div></li>`).join('')}</ol>`, ''],
   };
 
-  // Every vote of the game at a glance: a row a player, a column a vote.
+  // Every vote of the game at a glance, on one sheet of parchment: a row a player, a column a vote.
   function ledger(S) {
-    const g = S.game, cast = g.windows.map((w, i) => ({ ...w, i })).filter((w) => w.proposals.length);
-    if (!cast.length) return `<section class="ledger empty"><h3>Votes so far</h3><p>After the first vote, you’ll see here who voted for what, and who was on every guard.</p></section>`;
-    const head = cast.map((w) => `<th scope="colgroup" colspan="${w.proposals.length}" class="${w.result ?? ''}"><span>${w.i + 1}</span></th>`).join('');
+    const g = S.game, cast = g.windows.map((w, i) => ({ ...w, i })).filter((w) => w.proposals.length), last = cast.at(-1);
+    if (!cast.length) return `<section class="ledger empty paper"><h3>Votes so far</h3><p>After the first vote, you’ll see here who voted for what, and who was on every guard.</p></section>`;
+    const head = cast.map((w) => `<th scope="colgroup" colspan="${w.proposals.length}">${w.result ? `<img src="/art/seal-${w.result}.webp" alt="${w.result === 'held' ? 'Held' : 'Broken'}">` : ''}<b>${w.i + 1}</b></th>`).join('');
     // Two halves: one above the other on a wide screen, side by side on a tall one.
     const half = g.seats.length > 5 ? Math.ceil(g.seats.length / 2) : g.seats.length;
-    const rows = (ids) => ids.map((id) => `<tr><th scope="row" class="${g.shownThorns?.includes(id) ? 'thorns' : ''}">${esc(nameOf(id))}</th>${cast.map((w) => w.proposals.map((p, k) => {
-      const v = p.votes ? (p.votes[id] ? 'yes' : 'no') : 'veiled', on = p.party.includes(id), led = p.leader === id;
-      return `<td class="${k ? '' : 'first'} ${p.approved ? '' : 'failed'}"><i class="${v} ${led ? 'led' : ''}" role="img" aria-label="${v === 'yes' ? 'Send' : v === 'no' ? 'Hold' : 'Hidden'}${on ? ', on the guard' : ''}${led ? ', leading' : ''}">${on ? '<u></u>' : ''}</i></td>`;
+    const rows = (ids, from) => ids.map((id, n) => `<tr><th scope="row" class="${g.shownThorns?.includes(id) ? 'thorns' : ''}">${esc(nameOf(id))}</th>${cast.map((w) => w.proposals.map((p, k) => {
+      const v = p.votes ? (p.votes[id] ? 'yes' : 'no') : 'veiled', on = p.party.includes(id), led = p.leader === id, at = (from + n) * 5 + w.i * 3 + k;
+      return `<td class="${k ? '' : 'first'} ${p.approved ? '' : 'failed'} ${w === last && k === w.proposals.length - 1 ? 'fresh' : ''}" style="--n:${from + n}"><i class="${v}" role="img" aria-label="${v === 'yes' ? 'Send' : v === 'no' ? 'Hold' : 'Hidden'}${on ? ', on the guard' : ''}${led ? ', leading' : ''}">${h.ink({ yes: 'tick', no: 'cross', veiled: 'blot' }[v], at)}${on ? h.ink('ring', at + 1) : ''}${led ? h.ink('line', at + 2) : ''}</i></td>`;
     }).join('')).join('')}</tr>`).join('');
     const lights = (g.lantern?.lights ?? []).map((l) => `<li>${esc(nameOf(l.by))} checked ${esc(nameOf(l.on))} with the lantern after window ${l.window + 1}.</li>`).join('');
-    return `<section class="ledger"><h3>Votes so far</h3>
-      <div class="halves">${[g.seats.slice(0, half), g.seats.slice(half)].filter((x) => x.length).map((ids) => `<table><thead><tr><td></td>${head}</tr></thead><tbody>${rows(ids)}</tbody></table>`).join('')}</div>
-      <ul class="legend"><li><i class="yes"></i>Send</li><li><i class="no"></i>Hold</li><li><i class="blank"><u></u></i>On the guard</li><li><i class="blank led"></i>Leading</li></ul>
+    return `<section class="ledger paper"><h3>Votes so far</h3>
+      <div class="halves">${[g.seats.slice(0, half), g.seats.slice(half)].filter((x) => x.length).map((ids, i) => `<table><thead><tr><td></td>${head}</tr></thead><tbody>${rows(ids, i * half)}</tbody></table>`).join('')}</div>
+      <ul class="legend"><li><i class="yes">${h.ink('tick', 1)}</i>Send</li><li><i class="no">${h.ink('cross', 1)}</i>Hold</li><li><i>${h.ink('ring', 1)}</i>On the guard</li><li><i>${h.ink('line', 1)}</i>Leading</li></ul>
       ${lights ? `<ul class="lights">${lights}</ul>` : ''}</section>`;
   }
 
@@ -87,7 +91,7 @@ export function makeBoard(h) {
   function tag(S, t) {
     const g = S.game, p = S.players.find((x) => x.id === t.id), lost = p && !p.online && !p.stand;
     const note = lost ? 'lost connection' : t.note || (p?.stand ? 'a bot is standing in' : '');
-    return `<div class="tag ${t.cls ?? ''} ${lost ? 'lost' : ''}" data-key="${t.id}" data-id="${t.id}">${t.role ? `<img src="/art/${t.role}.webp" alt="">` : ''}<b>${esc(p?.name ?? nameOf(t.id))}</b>${note ? `<small>${note}</small>` : ''}${g && (leads(g, t.id) || (g.lantern?.holder === t.id && g.phase !== 'end')) ? `<span class="signs">${leads(g, t.id) ? `<i class="leads">${/^(reveal|propose|vote|voteResult)$/.test(g.phase) ? 'leads' : 'leads next'}</i>` : ''}${g.lantern?.holder === t.id && g.phase !== 'end' ? '<img src="/art/lantern.webp" alt="has the lantern">' : ''}</span>` : ''}</div>`;
+    return `<div class="tag ${t.cls ?? ''} ${lost ? 'lost' : ''}" data-key="${t.id}" data-id="${t.id}">${t.role ? `<img src="/art/${t.role}.webp" alt="">` : ''}<b>${esc(p?.name ?? nameOf(t.id))}</b>${note ? `<small>${note}</small>` : ''}${g && (guarding(g, t) || leads(g, t.id) || (g.lantern?.holder === t.id && g.phase !== 'end')) ? `<span class="signs">${guarding(g, t) ? SHIELD : ''}${leads(g, t.id) ? `<i class="leads">${/^(reveal|propose|vote|voteResult)$/.test(g.phase) ? 'leads' : 'leads next'}</i>` : ''}${g.lantern?.holder === t.id && g.phase !== 'end' ? '<img src="/art/lantern.webp" alt="has the lantern">' : ''}</span>` : ''}</div>`;
   }
 
   return {
@@ -95,7 +99,7 @@ export function makeBoard(h) {
     hall(S, key, shown, { up, told, votes, tally }) {
       const g = S.game, w = g.windows[g.window]; let [title, text, , foot] = states[g.phase](S, g, w), list = last;
       if (g.phase === 'end') list = g.seats.map((id) => ({ id, note: ROLES[g.roles[id]].name, role: g.roles[id], cls: `who ${ROLES[g.roles[id]].side}` }));
-      if (g.phase === 'voteResult') { list = last.map((t) => (up(t.id) ? { ...t, cls: `${t.cls ?? ''} turned` } : { id: t.id, note: 'voted' })); if (!tally) [title, text] = ['The votes are in', '<p>&nbsp;</p>']; }
+      if (g.phase === 'voteResult') { list = last.map((t) => (up(t.id) ? { ...t, cls: `${t.cls ?? ''} turned` } : { id: t.id, note: 'voted', cls: `done ${guard(g, t.id) ? 'picked' : ''}` })); if (!tally) [title, text] = ['The votes are in', '<p>&nbsp;</p>']; }
       if (g.phase === 'nightResult') [title, text] = told ? [this.verdict(S).match(/<h2.*?<\/h2>/)[0].replace(/<\/?h2/g, (x) => x.replace('h2', 'span')), this.verdict(S).replace(/<h2.*?<\/h2>/, '')] : [`Window ${g.window + 1}`, '<p>The night is over. Did it hold?</p>'];
       const plaque = shown.map((x, i) => { const now = i === g.window && g.phase !== 'end' && !x.result; return `<div class="plate ${x.result ?? (now ? 'tonight' : 'next')}" data-key="w${i}" data-id="w${i}">${x.result === 'held' ? 'Held' : x.result === 'broken' ? 'Broken' : now ? `Guard of ${x.size}` : x.size}</div>`; }).join('');
       return { tags: plaque + list.map((t) => tag(S, t)).join(''),

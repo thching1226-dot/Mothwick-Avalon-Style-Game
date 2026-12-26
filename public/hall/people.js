@@ -58,8 +58,14 @@ export const HANDS = {
   chin: { p: [0.062, 1.182, 0.178], f: [-0.2, 1, -0.16], u: [0.3, 0.12, 0.95], c: 0.86, t: 0.4, b: 1, e: [0.4, -1, 0.35] },
   cheek: { p: [0.128, 1.235, 0.125], f: [-0.14, 1, -0.1], u: [0.95, 0.12, 0.35], c: 0.62, t: 0.2, b: 1, e: [0.45, -1, 0.4] },
   mouth: { p: [0.085, 1.235, 0.215], f: [-0.42, 0.86, -0.28], u: [0.34, 0.25, 0.95], c: 0.5, t: 0.3, b: 1, e: [0.45, -0.9, 0.3] },
-  raise: { p: [0.285, 1.5, 0.12], f: [0.02, 1, 0.16], u: [-0.1, 0.14, -1], c: 0.06, e: [0.42, -0.8, 0.15] },
-  down: { p: [0.205, 1.2, 0.41], f: [-0.32, 0.02, 1], u: [-1, -0.12, -0.3], c: 1, t: -0.5, e: [0.55, -0.4, -0.2] },
+  // For: a hand put up from the elbow, which stays low and in front, the way people do at a table. Three ways of doing it.
+  aye: { p: [0.225, 1.335, 0.285], f: [0.05, 1, 0.10], u: [0.30, 0.10, -1], c: 0.13, t: 0.12, e: [0.35, -1, 0.1] },
+  aye2: { p: [0.255, 1.39, 0.235], f: [0.12, 1, 0.06], u: [0.16, 0.08, -1], c: 0.09, t: 0.1, e: [0.45, -1, 0.05] },
+  aye3: { p: [0.205, 1.31, 0.30], f: [0.0, 1, 0.16], u: [0.42, 0.16, -0.95], c: 0.98, i: 0.08, t: 0.85, e: [0.35, -1, 0.1] }, // one finger up
+  // Against: a flat hand pressed down on the air, or waved from side to side over the table.
+  nay: { p: [0.195, 1.135, 0.40], f: [-0.22, 0.20, 1], u: [0.16, 1, -0.16], c: 0.10, t: 0.12, e: [0.55, -0.9, -0.1] },
+  wave: { p: [0.19, 1.105, 0.405], f: [-0.26, 0.12, 1], u: [0.10, 1, -0.06], c: 0.14, t: 0.15, e: [0.6, -0.8, -0.2] },
+  hang: { p: [0.268, 0.765, 0.075], f: [0.0, -1, 0.16], u: [1, 0.0, -0.18], c: 0.36, t: 0.25, e: [0.25, -0.2, -1] }, // the free hand of someone on their feet
   beat: { p: [0.17, 1.15, 0.35], f: [-0.2, 0.42, 1], u: [0.62, 0.75, -0.25], c: 0.34, i: 0.12 },
   beat2: { p: [0.2, 1.11, 0.375], f: [-0.28, 0.1, 1], u: [0.6, 0.8, 0], c: 0.3, i: 0.15 },
   apart: { p: [0.215, 1.12, 0.35], f: [-0.35, 0.1, 1], u: [0.6, 0.8, 0.1], c: 0.3 }, // arms open before they fold, and before they do anything else afterwards
@@ -93,6 +99,7 @@ const mixed = (a, b, k) => a + (b - a) * k;
 // Hooked in the fingers while it turns, held firmly once it is upright.
 const firm = (roll) => glideTo((roll - 0.45) / 0.4);
 const flat = (axis, z = Y) => { const y = unit(axis), x = unit(cross(y, z)); return frame([X, Y, Z], [x, y, cross(x, y)]); };
+export const LAMP = 0.8, RING = 0.352 * LAMP; // a hand lantern: how big it is drawn, and how high its ring stands
 const LAID = frame([X, Y, Z], [X, Z, [0, -1, 0]]), PEEK = 0.82; // face down on the table; how far its edge is lifted
 const SWORD = { home: { p: [0.028, TOP + 0.0165, 0.7], q: flat([0.045, 0.0095, -1]) }, hold: { p: [0.185, 1.235, 0.42], q: flat([0, -1, 0.22], Z) } };
 const HAMMER = { home: { p: [0.205, TOP + 0.0215, 0.84], q: flat([0, 0.004, 1], Y) }, hold: { p: [0.19, 1.31, 0.40], q: flat([0.03, 1, -0.05], [1, 0, 0]) } };
@@ -111,8 +118,9 @@ export const THINGS = {
     grasp(o, roll) { const k = glideTo(roll * 1.35), { f, u } = onSword(o, k); return { at: add(o.p, qr(o.q, [0, 0.095, 0])), f, u, gap: mixed(0.066, 0.038, firm(roll)), palm: mixed(0.05, 0.055, firm(roll)) }; },
   },
   lantern: {
-    side: 1, rod: [0.03, 0.09, 0.3, 0.064], home: { p: [-0.155, TOP, 0.775], q: [0, 0, 0, 1] }, lean: 0.36, near: [0.02, 0.05, -0.02], hold: { p: [-0.18, 1.06, 0.385], q: [0, 0, 0, 1] }, shut: () => [1.1, 1.05, 0.7],
-    grasp(o, roll) { const f = unit([0.12, mixed(-0.3, 0.5, roll), 1]); return { at: add(o.p, qr(o.q, [0, 0.352, 0])), f, u: unit(sub(Y, mul(f, f[1]))), gap: 0.02, palm: 0.06 }; },
+    // It is lifted on your feet: you lean over and take the ring, stand up with it, and hold it out a little below the shoulder with the elbow down.
+    side: 1, rod: [0.03 * LAMP, 0.09 * LAMP, 0.3 * LAMP, 0.064 * LAMP], home: { p: [-0.155, TOP, 0.755], q: [0, 0, 0, 1] }, lean: 0.36, near: [0.02, 0.05, -0.02], hold: { p: [-0.19, 1.22 - RING, 0.44], q: [0, 0, 0, 1] }, shut: () => [1.1, 1.05, 0.7],
+    grasp(o, roll) { const f = unit([0.12, mixed(-0.3, 0.52, roll), 1]); return { at: add(o.p, qr(o.q, [0, RING, 0])), f, u: unit(sub(Y, mul(f, f[1]))), gap: 0.02, palm: 0.06 }; },
   },
   hammer: {
     side: 0, rod: [-0.38, 0.02, -0.04, 0.02], ...HAMMER, lean: 0.2, near: [0, 0.05, -0.01], shut: (roll) => { const c = firm(roll); return [mixed(1.05, 0.84, c), mixed(1.05, 0.8, c), mixed(1, 0.2, c)]; },
@@ -182,8 +190,15 @@ export class Person {
   // side: 0 for the left hand, 1 for the right
   hand(side, pose, rate = 9.5) { const h = this.hands[side], was = h.pose; if (typeof pose === 'string') pose = HANDS[this.extra?.instead?.[pose] ?? pose]; if (pose !== was && !h.job && (pose.cross || was.cross) && !(pose.cross && was.cross)) { h.wait = pose.cross ? pose.cross : 0.32; h.via = HANDS.apart; } h.pose = pose; h.rate = rate; }
   both(a, b = a, rate) { this.hand(0, a, rate); this.hand(1, b, rate); }
-  // Point at something in the room, with whichever arm is nearer.
-  point(target, rate = 9) { const p = this.local(target), side = p[0] > 0 ? 0 : 1, k = side ? -1 : 1, d = unit(sub([p[0] * k, p[1], p[2]], [0.18, 1.2, 0.05])), at = add([0.18, 1.2, 0.05], mul(d, 0.45)); at[1] = Math.max(at[1], 1.26); const w = [0.35, 1, 0]; this.hand(side, { p: at, f: d, u: unit(sub(w, mul(d, dot(w, d)))), c: 0.95, i: 0, t: 0.7, e: [0.6, -0.8, -0.1], loose: 1 }, rate); return side; }
+  // Point someone out, with whichever arm is nearer. The upper arm stays by the side and the forearm comes up from the elbow, so the hand is in
+  // front of your own chest, never in a neighbour's face; the finger does the rest, with two small taps on the air. Nobody points a finger at the
+  // person right beside them: for them it is an open hand, turned their way.
+  point(target, rate = 7.5) {
+    const p = this.local(target), side = p[0] > 0 ? 0 : 1, k = side ? -1 : 1, round = Math.atan2(p[0] * k, p[2]), beside = round > 0.85, t = this.t; if (!(t - this.pointed < 0.3)) this.pointAt = t; this.pointed = t; const s = t - this.pointAt;
+    const out = clamp(round * 0.62, -0.1, beside ? 0.62 : 0.5), up = beside ? 0.36 : 0.56, elbow = [0.215, 1.045, 0.15], way = [Math.sin(out) * Math.cos(up), Math.sin(up), Math.cos(out) * Math.cos(up)], tap = beside ? 0 : 0.022 * (Math.sin(Math.PI * clamp((s - 0.45) / 0.22)) + Math.sin(Math.PI * clamp((s - 0.72) / 0.22)));
+    const finger = clamp(round, out - 0.2, out + (beside ? 0.30 : 0.26)), rise = beside ? 0.18 : 0.20, f = [Math.sin(finger) * Math.cos(rise), Math.sin(rise), Math.cos(finger) * Math.cos(rise)], w = beside ? [0.42, -0.78, 0.1] : [0.62, 0.78, 0], at = add(elbow, add(mul(way, 0.262), mul(f, tap)));
+    this.hand(side, { p: at, f, u: unit(sub(w, mul(f, dot(w, f)))), ...(beside ? { c: 0.16, t: 0.1 } : { c: 0.86, i: 0.05, t: 0.62 }), e: [0.35, -1, -0.1] }, rate); return side;
+  }
 
   // ---- picking things up. until: 'hold' keeps it, 'drink' takes a sip and puts it back.
   take(name, until = 'hold') { const T = THINGS[name], H = this.hands[T.side]; if (H.job) return H.job.name === name; H.job = { name, T, until, stage: 'reach', t: 0, from: null, quick: 1 }; return true; }
@@ -206,7 +221,8 @@ export class Person {
       const k = glideTo(j.t / 1.25), a = j.from.o; o.p = add(lerp(a.p, T.home.p, k), [0, 0.30 * Math.sin(Math.PI * Math.min(1, k * 1.04)) ** 0.8, 0]); o.q = near(a.q, T.home.q, k); o.out = 1; j.roll = 0; want = on(); curl = shut; if (j.t >= 1.25) { o.p = [...T.home.p]; o.q = [...T.home.q]; o.out = 0; this.stage(j, 'open'); } }
     else if (j.stage === 'lift' || j.stage === 'hold' || j.stage === 'lower') {
       const up = j.stage === 'lift', goal = j.stage === 'lower' ? { p: T.home.p, q: T.home.q, roll: 0 } : this.carry(j), k = j.stage === 'hold' ? 1 : x, mid = j.stage === 'hold' ? 0 : Math.sin(Math.PI * k);
-      const a = j.from.o, bow = j.name === 'cup' ? [0, 0.012, 0.035] : j.name === 'card' ? [0, 0.09, 0] : j.name === 'hammer' ? [0, 0.14, 0.02] : j.name === 'sword' ? [0.01, 0.055, 0.05] : [-0.18, 0.05, 0]; /* the lantern goes round the cup */ o.p = add(lerp(a.p, goal.p, k), mul(bow, mid)); const via = T.via && (j.stage !== 'hold'); o.q = via ? (k < 0.5 ? near(a.q, T.via, glideTo(k * 2)) : near(T.via, goal.q, glideTo(k * 2 - 1))) : near(a.q, goal.q, k); j.roll = j.from.roll + ((goal.roll ?? (j.name === 'cup' ? 1 : 1)) - j.from.roll) * k; if (j.stage === 'lower') j.roll = j.from.roll * (1 - k);
+      const a = j.from.o, bow = j.name === 'cup' ? [0, 0.012, 0.035] : j.name === 'card' ? [0, 0.09, 0] : j.name === 'hammer' ? [0, 0.14, 0.02] : j.name === 'sword' ? [0.01, 0.055, 0.05] : [-0.13, 0.13, 0]; /* the lantern goes up and round the cup */ o.p = add(lerp(a.p, goal.p, k), mul(bow, mid)); const via = T.via && (j.stage !== 'hold'); o.q = via ? (k < 0.5 ? near(a.q, T.via, glideTo(k * 2)) : near(T.via, goal.q, glideTo(k * 2 - 1))) : near(a.q, goal.q, k); j.roll = j.from.roll + ((goal.roll ?? (j.name === 'cup' ? 1 : 1)) - j.from.roll) * k; if (j.stage === 'lower') j.roll = j.from.roll * (1 - k);
+      if (j.name === 'lantern') { const c = this.held.cup.p, d = Math.hypot(o.p[0] - c[0], o.p[2] - c[2]); o.p[1] = Math.max(o.p[1], TOP, mixed(TOP, TOP + 0.212, ease(0.20, 0.125, d))); } // over the cup, not through it
       want = on(); curl = shut;
       if (up && j.t >= pace.lift) { this.stage(j, 'hold'); j.held = 0; } else if (j.stage === 'hold') { j.held += h * j.quick; if (j.until === 'drink' && j.held > 1.75) { this.wine = Math.max(0.3, this.wine - 0.12); this.stage(j, 'lower'); } }
       if (j.stage === 'lower' && j.t >= pace.lower) { o.p = [...T.home.p]; o.q = [...T.home.q]; o.out = 0; j.roll = 0; this.stage(j, 'open'); }
@@ -240,7 +256,7 @@ export class Person {
     if (!this.roams) for (const v of pts) { const p = add(w, v); if (Math.hypot(p[0], SEAT - p[2]) < 1.745 && p[1] < TOP + 0.013 && p[1] > 0.8) push[1] = Math.max(push[1], TOP + 0.013 - p[1]); if (!H.job) { const out = p[0] - ((SEAT - p[2]) * room - 0.026); if (out > 0) push[0] = Math.min(push[0], -out); } }
     if (!H.job) { // the other arm, then whatever stands on the table within reach
       const O = this.hands[1 - s], m = (v) => [-v[0], v[1], v[2]], rods = []; if (O.elbow) { const w0 = m(O.wrist), give = O.job ? 1 : 0.6; rods.push([m(O.elbow), w0, this.cuff ?? 0.066, give], [w0, m(add(O.wrist, qr(O.q, mul(A.fwd, 0.13)))), 0.033, give]); }
-      for (const name of this.roams ? [] : this.lantern ? ['cup', 'lantern'] : ['cup']) { const o = this.held[name], at = flip(o.p); rods.push([at, add(at, flip(qr(o.q, [0, name === 'cup' ? 0.18 : 0.24, 0]))), name === 'cup' ? 0.05 : 0.08, 1, s === 1]); }
+      for (const name of this.roams ? [] : this.lantern ? ['cup', 'lantern'] : ['cup']) { const o = this.held[name], at = flip(o.p); rods.push([at, add(at, flip(qr(o.q, [0, name === 'cup' ? 0.18 : 0.24 * LAMP, 0]))), name === 'cup' ? 0.05 : 0.08 * LAMP, 1, s === 1]); }
       for (const [i, v] of pts.entries()) for (const [a, b, r, give, aside] of rods) { const p = add(add(w, push), v), d = sub(b, a), t = clamp(dot(sub(p, a), d) / dot(d, d)), e = sub(p, add(a, mul(d, t))), l = Math.hypot(...e), R = r + (i ? 0.015 : 0.036); if (l < R && l > 1e-4) { if (aside) push[0] += Math.sqrt(R * R - e[2] * e[2]) - e[0]; else for (let q = 0; q < 3; q++) push[q] += e[q] / l * (R - l) * give; } }
     }
     if (!H.job) { // the head and whatever grows on it, then the chest and whatever it wears
@@ -268,6 +284,7 @@ export class Person {
     let lean = this.leanTo ?? 0.07; for (const H of this.hands) if (H.job) { const j = H.job, pc = j.T.pace ?? PACE, k = j.stage === 'reach' ? glideTo(j.t / pc.reach * 1.3) : /close|open/.test(j.stage) ? 1 : j.stage === 'lift' ? 1 - glideTo(j.t / pc.lift * 1.2) : j.stage === 'lower' ? glideTo(j.t / pc.lower * 1.3) : 0; lean += (Math.max(lean, j.T.lean) - lean) * k; }
     this.lean.to = lean * (1 - 0.55 * clamp(this.rise.x)) + 0.018 * Math.sin(t * 0.53) * (1 - sip); this.tilt.to = (this.tiltTo ?? 0) + 0.024 * Math.sin(t * 0.41 + this.seed) * (1 - sip);
     for (const k of ['lean', 'tilt', 'twist', 'yaw', 'pitch', 'roll', 'rise', 'shrug']) this[k].step(h);
+    for (const H of this.hands) if (H.pose === HANDS.hang && !this.rise.to) { H.pose = HANDS.table; H.rate = 6; } // sitting down again: the free hand finds the table first
     // ---- the face: whatever the mood is, with speech laid over it
     const mo = MOODS[this.mood] ?? MOODS.calm, sp = this.mouth(), L_ = this.loud > 0 ? 0.55 + 0.45 * this.loud : 0, F = this.mimic, laugh = this.laugh ?? 0, ha = laugh * (0.5 + 0.5 * Math.sin(t * 29)), breath = Math.sin(t * 1.45) * 0.5 + 0.5 + sp.breath * 0.8;
     this.jaw.to = (sp.open * 0.165 * (1 - sp.shut) + sp.breath * 0.05) * L_ + (this.gape ?? 0) * 0.17 + laugh * 0.09 + ha * 0.07 + (cup?.stage === 'hold' && sip ? 0.07 : cup?.stage === 'lift' && sip ? 0.07 * sip : 0); this.jaw.step(h);
@@ -299,12 +316,12 @@ export class Person {
     const room = this.roams ? 9 : Math.tan(this.reach / 2); // everyone keeps to their own slice of the table
     for (let s = 0; s < 2; s++) {
       const H = this.hands[s], P = (H.wait = (H.wait ?? 0) - h) > 0 ? H.via ?? HANDS.apart : H.pose, flip = (v) => (s ? [-v[0], v[1], v[2]] : v), flipQ = (q) => (s ? [q[0], -q[1], -q[2], q[3]] : q), C = { q: flipQ(chest.q), p: flip(chest.p) }, bound = (z, r) => (SEAT - z) * room - r; let want = P.e ?? [0.5, -1, -0.35];
-      if (H.job) { this.work(H, s, h); want = H.job?.name === 'cup' ? [0.6, -0.8, 0.05] : H.job?.name === 'lantern' ? [1, -0.15, -0.2] : [0.5, -0.9, -0.1]; }
+      if (H.job) { this.work(H, s, h); want = H.job?.name === 'cup' ? [0.6, -0.8, 0.05] : H.job?.name === 'lantern' ? [0.45, -0.9, -0.1] : [0.5, -0.9, -0.1]; }
       else {
         let p = P.p, f = P.f, u = P.u; if (P.b) { p = add(qr(C.q, p), C.p); f = qr(C.q, f); u = qr(C.q, u); } else if (up) p = add(p, lift);
         if (P.loose && H.u0) { const w = sub(H.u0, mul(f, dot(H.u0, f))); if (Math.hypot(...w) > 0.2) u = unit(w); }
         if (this.script && s === (this.beatSide ?? 0) && P.p[1] > 1.06 && !P.b && !P.pair) { const b = this.loud; p = add(p, [0.012 * b * Math.sin(t * 2.7), 0.05 * b * this.stress + 0.012 * b * Math.sin(t * 2.1), 0.028 * b * this.stress]); }
-        p = [Math.min(p[0], bound(p[2], 0.07)), p[1], p[2]]; if (!this.roams) for (const [name, r, top] of [['cup', 0.1, 1.2], ['lantern', 0.115, 1.33]]) { const o = this.held[name]; if (name === 'lantern' ? !this.lantern : false) continue; if (THINGS[name].side !== s) continue; const c = flip(o.p), palm = add(p, mul(f, 0.1)), dx = palm[0] - c[0], dz = palm[2] - c[2], d = Math.hypot(dx, dz); if (d < r + 0.02 && palm[1] < top && !o.out) p = [p[0], p[1], p[2] - (r + 0.02 - d)]; }
+        p = [Math.min(p[0], bound(p[2], 0.07)), p[1], p[2]]; if (!this.roams) for (const [name, r, top] of [['cup', 0.1, 1.2], ['lantern', 0.095, 1.28]]) { const o = this.held[name]; if (name === 'lantern' ? !this.lantern : false) continue; if (THINGS[name].side !== s) continue; const c = flip(o.p), palm = add(p, mul(f, 0.1)), dx = palm[0] - c[0], dz = palm[2] - c[2], d = Math.hypot(dx, dz); if (d < r + 0.02 && palm[1] < top && !o.out) p = [p[0], p[1], p[2] - (r + 0.02 - d)]; }
         for (let i = 0; i < 3; i++) { const m = H.p[i]; m.rate = H.rate; m.to = p[i]; m.step(h); }
         H.c.to = P.c; H.i.to = P.i ?? P.c; H.t.to = P.t ?? P.c * 0.4; H.c.step(h); H.i.step(h); H.t.step(h);
         H.q = near(H.q, this.palm(f, u), 1 - Math.exp(-h * H.rate * 0.95));
@@ -341,7 +358,7 @@ export const CAST = [
   P({ body: 'robe', sleeve: 0, skin: [0.235, 0.118, 0.062], a: [0.135, 0.075, 0.038], b: [0.105, 0.056, 0.028], hair: [0.020, 0.013, 0.010] }),
   P({ body: 'broad', sleeve: 2, cloak: true, skin: [0.44, 0.25, 0.155], a: [0.36, 0.32, 0.25], b: [0.24, 0.022, 0.024], hair: [0.055, 0.030, 0.015], scale: 1.03 }),
   P({ body: 'gown', sleeve: 0, skin: [0.40, 0.225, 0.13], a: [0.155, 0.030, 0.050], b: [0.040, 0.045, 0.085], hair: [0.05, 0.03, 0.02], scale: 0.96 }),
-  P({ body: 'coat', sleeve: 1, skin: [0.125, 0.060, 0.033], a: [0.27, 0.075, 0.018], b: [0.44, 0.25, 0.055], hair: [0.012, 0.009, 0.008], pattern: [11, 0.7] }),
+  P({ body: 'coat', sleeve: 1, skin: [0.175, 0.086, 0.048], a: [0.27, 0.075, 0.018], b: [0.44, 0.25, 0.055], hair: [0.030, 0.022, 0.018], pattern: [11, 0.7] }),
   P({ body: 'stout', sleeve: 1, skin: [0.56, 0.32, 0.225], a: [0.100, 0.030, 0.115], b: [0.36, 0.24, 0.09], hair: [0.26, 0.23, 0.20], fur: [0.30, 0.25, 0.20], pattern: [8, 0.6], scale: 1.02 }),
   P({ body: 'gown', sleeve: 1, skin: [0.47, 0.29, 0.185], a: [0.040, 0.060, 0.190], b: [0.42, 0.41, 0.42], hair: [0.018, 0.013, 0.014], metal: [0.50, 0.50, 0.52], pattern: [10, 0.6], scale: 0.97 }),
   P({ body: 'coat', sleeve: 1, skin: [0.57, 0.33, 0.225], a: [0.21, 0.125, 0.045], b: [0.055, 0.105, 0.035], hair: [0.32, 0.085, 0.022], fur: [0.46, 0.05, 0.02], iris: [0.10, 0.13, 0.08] }),

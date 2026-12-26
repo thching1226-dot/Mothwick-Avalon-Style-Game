@@ -72,6 +72,7 @@ export class Popup {
     this.dialog = dialog; this.shade = dialog.querySelector('.shade'); this.panel = dialog.querySelector('.panel'); this.body = dialog.querySelector('.body');
     this.onClose = onClose; this.up = false;
     dialog.addEventListener('cancel', (e) => { e.preventDefault(); this.hide(); });
+    dialog.addEventListener('scroll', () => { dialog.scrollTop = dialog.scrollLeft = 0; });
     dialog.addEventListener('close', () => { if (this.up) { this.up = false; this.onClose?.(); } }); // some browsers insist on closing at once
     this.shade.addEventListener('click', () => this.hide());
     this.grip();
@@ -80,7 +81,9 @@ export class Popup {
   away() { return matchMedia('(min-width: 48rem)').matches ? { y: 28, scale: 0.97, opacity: 0 } : { y: this.panel.offsetHeight + 24 }; }
   show() {
     const from = this.dialog.open ? undefined : null;
-    if (from === null) this.dialog.showModal();
+    // Safari follows whatever takes the focus, and would drag the whole pop-up out of place after a button that is
+    // still below the screen. So the panel itself takes it, and nothing is allowed to scroll but what is inside.
+    if (from === null) { this.dialog.showModal(); this.panel.focus({ preventScroll: true }); this.dialog.scrollTop = 0; }
     this.up = true;
     glide(this.shade, { opacity: 1 }, { ...(from === null && { from: { opacity: 0 } }), ...FEEL.sheet });
     return glide(this.panel, {}, { ...(from === null && { from: this.away() }), ...FEEL.sheet });
