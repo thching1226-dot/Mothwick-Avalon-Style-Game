@@ -382,7 +382,7 @@ void main() {
 
   // smoke as a real fluid: velocity in xy, density in z, heat in w
   fluid: [`out vec2 vU; void main() { vec2 q = vec2(gl_VertexID % 2, gl_VertexID / 2) * 4. - 1.; vU = q * .5 + .5; gl_Position = vec4(q, 0., 1.); }`, `
-precision highp float; in vec2 vU; out vec4 o; uniform sampler2D uA, uB; uniform int uStep; uniform vec2 uPx; uniform float uDt, uGust; uniform vec4 uSrc[${MAXCANDLE}]; uniform int uSrcs; uniform vec2 uDim; uniform float uT;
+precision highp float; in vec2 vU; out vec4 o; uniform sampler2D uA, uB; uniform int uStep; uniform vec2 uPx; uniform float uDt, uGust; uniform vec4 uSrc[${MAXCANDLE}]; uniform int uSrcs; uniform vec2 uDim; uniform float uT, uWide;
 ${NOISE}
 void main() {
   if (uStep == 0) { // carry everything along with the flow, then add heat, draught and new smoke
@@ -390,8 +390,8 @@ void main() {
     c.xy *= exp(-uDt * .25); c.z *= exp(-uDt * .42); c.w *= exp(-uDt * 1.1);
     c.y += (c.w * 2.6 + c.z * .15) * uDt;
     c.x += (uGust - c.x) * (1. - exp(-uDt * abs(uGust) * 3.2));
-    c.xy += (vec2(vn(vU * uDim * 22. + uT * 1.7), vn(vU * uDim * 22. - uT * 1.9 + 40.)) - .5) * c.z * uDt * 5.;
-    for (int i = 0; i < uSrcs; i++) { vec2 d = (vU * uDim - uSrc[i].xy) / .007; float g = exp(-dot(d, d)); c.z += g * uSrc[i].z * uDt; c.w += g * uSrc[i].w * uDt; }
+    float fine = .154 / uWide; c.xy += (vec2(vn(vU * uDim * fine + uT * 1.7), vn(vU * uDim * fine - uT * 1.9 + 40.)) - .5) * min(c.z, 1.5) * uDt * 5.;
+    for (int i = 0; i < uSrcs; i++) { vec2 d = (vU * uDim - uSrc[i].xy) / uWide; float g = exp(-dot(d, d)); c.z += g * uSrc[i].z * uDt; c.w += g * uSrc[i].w * uDt; }
     vec2 e = smoothstep(vec2(0.), vec2(.05), vU) * smoothstep(vec2(0.), vec2(.05), 1. - vU); c *= mix(.9, 1., e.x * e.y);
     o = c;
   } else if (uStep == 1) { // curl confinement: keep the small eddies a coarse grid would lose
@@ -406,10 +406,10 @@ void main() {
   } else { vec4 c = texture(uA, vU); c.xy -= .5 * vec2(texture(uB, vU + vec2(uPx.x, 0)).x - texture(uB, vU - vec2(uPx.x, 0)).x, texture(uB, vU + vec2(0, uPx.y)).x - texture(uB, vU - vec2(0, uPx.y)).x); o = c; }
 }`],
   smoke: [`uniform mat4 uVP; uniform vec4 uRect; uniform float uZ; out vec2 vU; out vec3 vP; void main() { vec2 q = vec2(gl_VertexID % 2, gl_VertexID / 2); vU = q; vP = vec3(uRect.xy + q * uRect.zw, uZ); gl_Position = uVP * vec4(vP, 1.); }`, `${LIGHT}
-in vec2 vU; in vec3 vP; out vec4 o; uniform sampler2D uSmoke;
+in vec2 vU; in vec3 vP; out vec4 o; uniform sampler2D uSmoke; uniform float uSunny;
 void main() {
   float d = texture(uSmoke, vU).z, a = 1. - exp(-d * 1.05); if (a < .002) discard;
-  vec3 L = uAmb * 5. + sunAt(vP) * uSunCol * .5 + uMean[0] * uSky * .35;
+  vec3 L = uAmb * 5. + sunAt(vP) * uSunCol * uSunny + uMean[0] * uSky * .35;
   for (int i = 0; i < uCandles; i++) { vec3 l = uCandle[i].xyz - vP; L += flameCol * uCandle[i].w / (dot(l, l) + .012) * .22; }
   o = vec4(L * vec3(.86, .88, .95) * a, a * .55);
 }`],
@@ -752,7 +752,7 @@ export class Renderer {
       gl.depthMask(false);
     }
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    if (s.smoke) { this.use('smoke', { uRect: s.smoke.rect, uZ: s.smoke.z, uSmoke: s.smoke.now.t }); gl.bindVertexArray(this.empty); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+    if (s.smoke) { this.use('smoke', { uRect: s.smoke.rect, uZ: s.smoke.z, uSmoke: s.smoke.now.t, uSunny: s.smoke.sunny ?? 0.5 }); gl.bindVertexArray(this.empty); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
     gl.blendFunc(gl.ONE, gl.ONE);
     for (const c of s.candles) {
       if (!c.flame || c.flame.life <= 0) continue;
@@ -813,7 +813,7 @@ export class Renderer {
     let a = this.target('fluidA', w, h, o), b = this.target('fluidB', w, h, o), p = this.target('pressA', w, h, o), q = this.target('pressB', w, h, o); const d = this.target('div', w, h, o);
     if (f.swap) [a, b] = [b, a];
     f.now ??= a;
-    const run = (to, v) => { this.into(to); this.use('fluid', { uPx: px, uDim: dim, uDt: f.h, uT: f.t, ...v }); this.screen(); };
+    const run = (to, v) => { this.into(to); this.use('fluid', { uPx: px, uDim: dim, uDt: f.h, uT: f.t, uWide: f.wide ?? 0.007, ...v }); this.screen(); };
     const src = new Float32Array(MAXCANDLE * 4); f.sources.forEach((s, i) => src.set([s.x - f.rect[0], s.y - f.rect[1], s.smoke, s.heat], i * 4));
     while (f.due >= f.h) {
       f.due -= f.h; f.t += f.h;

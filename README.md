@@ -4,7 +4,9 @@ A medieval party game of secret roles for 5 to 10 people. Everyone joins from th
 
 Five stained-glass windows keep the dark out of a chapel. The Vigil needs three of them to hold. The Thorns, hidden among them, need three of them broken. Pick guards, vote, bluff, and work out who to trust. If the Vigil gets there, the Breaker has one last swing: name the Glazier and the Thorns steal the win.
 
-![Phone screens from the game: the start page, the lobby and a vote with the hall behind them, a secret card, and scenes from the endings](docs/screens.png)
+![Phone screens from the game: the castle gate, the doors opening, the waiting room, a vote, a window breaking and an ending](docs/screens.png)
+
+The first page is the castle gate. When you go in, the doors swing open, light pours out, and you walk through it into the hall.
 
 ## Put it online
 
@@ -22,9 +24,9 @@ Open the game's address on an iPad, a laptop or anything else with a large scree
 
 ![The big screen just after a vote fails: ten people round a candlelit table, five stained-glass windows, hands raised for and thumbs turned down against](docs/big-screen.png)
 
-- **Everyone at the table is a player.** Someone sits down each time a person joins. They chat, drink, look at whoever is talking, point at the people they pick, and turn over their votes: a raised hand to send the guard, a thumb down to hold it back.
+- **Everyone at the table is a player.** Each time a person joins, someone walks in pushing a chair, sets it down, goes round it and takes their place. They chat, drink, look at whoever is talking, point at the people they pick, and turn over their votes: a raised hand to send the guard, a thumb down to hold it back.
 - **Five candles, five chances.** Each failed vote sends a draught through the hall and one candle goes out.
-- **Five windows round the room.** The moon shines through the one being guarded tonight. If it holds, it glows. If it breaks, the glass falls into the hall and briars climb in.
+- **Five windows round the room.** The moon shines through the one being guarded tonight. If it holds, its light shines into the hall for the rest of the game. If it breaks, the glass falls into the hall, briars climb in, and so do wind, fog and bats: people duck, shield their faces and swat at them, and it can happen again later.
 - **The guard carry swords**, the lantern lights up whoever is being checked, and the Breaker has the hammer.
 
 Names and what each person is doing float over their heads. Press **Votes** for a table of every vote so far, which is always there on an iPad held upright. The screen also plays the films and the music, deals the cards, changes the roles, skips a wait, lets a bot stand in for a lost phone and calls the game off.
@@ -83,7 +85,7 @@ The full rules are in the game, under **Rules**.
 | The briars | Thorns | Three windows are broken |
 | The last candle | Thorns | Every candle goes out before anyone agrees on a guard |
 
-Each is a short 3D film, worked out live on the phone rather than played from a video:
+Each is a short 3D film of real physics:
 
 - Glass is cut along the window's real panes. The pieces fall at 9.81 m/s², meet air resistance, bounce, slide and break again on the stone floor.
 - The lead between the panes bends, stays bent and tears.
@@ -91,7 +93,7 @@ Each is a short 3D film, worked out live on the phone rather than played from a 
 - The briars are elastic rods: they grow towards open air, hang under their own weight, stiffen into wood and hook onto the wall. The roses open petal by petal from a bud.
 - Candle flames lean with the draught. The smoke is a small fluid simulation.
 
-Phones set to reduce motion, or without 3D, get the final picture instead.
+On an iPad or laptop they are worked out live. That is more than many phones can manage smoothly, so a phone held upright plays the same scenes filmed beforehand at up to 60 pictures a second, with the sounds kept in step. It fetches each one ahead of time, and every phone fetches every way the night could go, so this gives nothing away. If a film won't play, the phone works the scene out itself. Phones set to reduce motion, or without 3D, get the final picture instead.
 
 ## Sound
 
@@ -109,15 +111,16 @@ There is a different piece of music for waiting, looking at your card, talking i
 - `src/game.js` has the rules. It decides what each player is allowed to see.
 - `src/rooms.js` handles rooms, seats and timers. `src/bots.js` has the bots.
 - `server.js` serves the page and the live connection.
-- `public/` is what runs on the phone and the big screen. There is no build step. `app.js` is the phone, `board.js` is the big screen, `motion.js` moves everything on the page, `physics.js` moves everything in the films, `gl.js` draws them, `films.js` stages the scenes and `audio.js` plays the sound.
-- `public/hall/` is the 3D hall. `hall.js` decides what everyone does, `people.js` moves them, `gfx.js` draws it for a big screen, and `veil.js` draws a light, blurred copy behind each phone's page (about 500 KB).
+- `public/` is what runs on the phone and the big screen. There is no build step. `app.js` is the phone, `board.js` is the big screen, `motion.js` moves everything on the page, `physics.js` moves everything in the films, `gl.js` draws them, `films.js` stages the scenes, `clips.js` plays the filmed ones on phones, `gate.js` opens the castle doors, `bats.js` flies the bats and `audio.js` plays the sound.
+- `public/hall/` is the 3D hall. `hall.js` decides what everyone does, `people.js` moves them, `arrive.js` brings in someone new, `gfx.js` draws it for a big screen, and `veil.js` draws a light, blurred copy behind each phone's page (about 500 KB).
 - `art/hall/` sculpts the hall. Every face, sword and antler is a formula in C++, turned into triangles by `bake.py`. The two commands are at the top of that file. `lite.py` makes the light copy for phones, and `check.py` goes through a rehearsed game (`rehearse.mjs`) looking for anything that passes through anything else.
-- `art/` holds the Python scripts that paint the stained glass. You only need them to change the pictures: `pip install numpy scipy opencv-python`, then run `python art/roles.py`, `python art/chapel.py`, `python art/scene.py` and, for the brick wall on the front page, `python art/bricks.py` (needs `g++`).
+- `art/` holds the Python scripts that paint the stained glass. You only need them to change the pictures: `pip install numpy scipy opencv-python`, then run `python art/roles.py`, `python art/chapel.py`, `python art/scene.py`. `python art/gate.py` and `python art/gate_light.py` make the castle gate (they need `g++`).
+- `art/films.py` films the scenes for phones into `public/film/`. Run it again after changing `films.js`, `gl.js` or `physics.js`, and add one to `TAKE` in `clips.js` (needs `ffmpeg` and `pip install playwright`).
 - `sound/` holds the Python scripts that make every instrument, piece and effect from scratch. Run `python sound/music.py` and `python sound/effects.py` (needs `ffmpeg`).
 
 Roles stay on the server. Each phone is sent only its own card, so nobody can cheat by looking at the page's code.
 
-Run the tests with `npm test`. They include checks of the physics against known answers, like free fall, terminal speed and energy never increasing, and that nothing shakes when it should be still. In the hall, they check that cups are held and not worn, that no hand goes into the table or another arm, and that two devices show the same scene.
+Run the tests with `npm test`. They include checks of the physics against known answers, like free fall, terminal speed and energy never increasing, and that nothing shakes when it should be still. In the hall, they check that cups are held and not worn, that people drink by bending the elbow, that no shoulder, elbow or wrist goes further than a real one can, that a foot on the floor stays where it was put, that no hand goes into the table or another arm, and that two devices show the same scene.
 
 ## Credits
 

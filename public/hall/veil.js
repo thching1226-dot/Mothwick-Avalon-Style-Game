@@ -3,8 +3,9 @@
 
 import { mat } from '/gl.js';
 import { TORCHES } from '/hall/people.js';
+import { batSculptures } from '/bats.js';
 
-const WIDE = 27 * 3, FIRE = 'vec3(1., .575, .265)';
+const WIDE = 29 * 3, FIRE = 'vec3(1., .575, .265)';
 const HEAD = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
 `;
@@ -25,7 +26,7 @@ function tones(pal, emblem) {
 const OCT = 'vec3 oct(vec2 e) { vec3 v = vec3(e, 1. - abs(e.x) - abs(e.y)); if (v.z < 0.) v.xy = (1. - abs(v.yx)) * vec2(v.x >= 0. ? 1. : -1., v.y >= 0. ? 1. : -1.); return normalize(v); }';
 const LIT = `${HEAD}
 in vec3 vP, vN; in vec4 vC; in float vA; in float vG; out vec4 o;
-uniform vec3 uEye, uAmbU, uAmbD, uMoonD, uMoonC, uWinC[5], uLanC, uTint; uniform vec4 uCan, uTorch[${TORCHES}], uLan, uWinBox, uWho[11]; uniform vec2 uWinA[5]; uniform float uExp, uFade, uGrow, uGlow, uRed; uniform int uMoonWin;
+uniform vec3 uEye, uAmbU, uAmbD, uMoonD, uMoonC, uWinC[5], uLanC, uTint; uniform vec4 uCan, uTorch[${TORCHES}], uLan, uWinBox, uWho[11]; uniform vec2 uWinA[5]; uniform vec4 uRay[5]; uniform vec3 uHue[5]; uniform float uExp, uFade, uGrow, uGlow, uRed; uniform int uMoonWin;
 const vec3 FIRE = ${FIRE};
 vec3 film(vec3 c) { c *= uExp; c = mix(c, vec3(dot(c, vec3(.3, .55, .15))) * vec3(1.9, .62, .5), uRed); c = clamp((c * (2.51 * c + .03)) / (c * (2.43 * c + .59) + .14), 0., 1.); return sqrt(c); } // stored as a square root, so dark tones keep their steps
 // The table top, and the people round it, stand between the candles and whatever is behind them.
@@ -40,6 +41,7 @@ void main() {
   if (uLan.w > 0.) LAMP(uLan.xyz, uLanC * uLan.w, .15, .02)
   for (int i = 0; i < 5; i++) { vec3 w = vec3(uWinA[i].x * uWinBox.w, uWinBox.z, -uWinA[i].y * uWinBox.w) - vP; float e = dot(w, w); w /= sqrt(e); float f = max(dot(w, vec3(uWinA[i].x, 0., -uWinA[i].y)), 0.); d += uWinC[i] * f * (max(dot(n, w), 0.) * .85 + .10) * 1.4 / (e + 1.2) * vA; }
   if (uMoonWin >= 0) { vec2 w = uWinA[uMoonWin]; vec3 m = vec3(-w.x, 0., w.y), x = vec3(w.y, 0., w.x); float t = (-(uWinBox.w + .19) - dot(vP, m)) / min(dot(uMoonD, m), -1e-3); vec3 q = vP + uMoonD * t; vec2 u = vec2(dot(q, x) / uWinBox.x, (q.y - uWinBox.z) / uWinBox.y); float in_ = smoothstep(1.08, .92, abs(u.x)) * smoothstep(1.05, .95, abs(u.y)) * step(0., t); d += uMoonC * in_ * max(dot(n, uMoonD), 0.) * vec3(.42, .40, .55) * step(2., length(vP.xz) + 4. * step(.9, vP.y)); }
+  for (int i = 0; i < 5; i++) if (uRay[i].w > .01) { vec2 w = uWinA[i]; vec3 m = vec3(-w.x, 0., w.y), x = vec3(w.y, 0., w.x), D = uRay[i].xyz; float t = (-(uWinBox.w + .19) - dot(vP, m)) / min(dot(D, m), -1e-3); vec3 q = vP + D * t; vec2 u = vec2(dot(q, x) / uWinBox.x, (q.y - uWinBox.z) / uWinBox.y); d += uHue[i] * uRay[i].w * 1.9 * smoothstep(1.05, .85, abs(u.x)) * smoothstep(1.05, .9, abs(u.y)) * step(0., t) * max(dot(n, D) + .1, 0.) * step(1.95, length(vP.xz) + 4. * step(.9, vP.y)); }
   if (abs(vC.a - .05) < .012) d += FIRE * (.5 + uCan.w * 1.1) * smoothstep(-.35, .1, vP.y - uCan.y); // wax glows from inside, brightest near the flame
   vec3 c = a * d + s * mix(vec3(.3), a + .1, .6) + uGlow * FIRE * a * 1.4; o = vec4(film(c * uTint), uFade);
 }`;
@@ -49,8 +51,9 @@ const PROGRAMS = {
 layout(location=0) in vec3 aP; layout(location=1) in vec2 aX; layout(location=2) in vec2 aO; layout(location=3) in uvec4 aS;
 uniform mat4 uVP, uM; uniform vec3 uLo, uSize; uniform int uRow; uniform highp sampler2D uBones; uniform vec4 uTone[40], uWave; out vec3 vP, vN; out vec4 vC; out float vA, vG;
 ${OCT}
+vec4 joint(uint b, int k, float right) { vec4 r = texelFetch(uBones, ivec2(int(b) * 3 + k, uRow), 0); return b == 25u || b == 26u ? mix(r, texelFetch(uBones, ivec2(int(b) * 3 + 6 + k, uRow), 0), right) : r; }
 void main() { vec3 p = uLo + aP * uSize, n = oct(aO); vG = 0.;
-  if (uRow >= 0) { int a = int(aS.y) * 3, b = int(aS.z) * 3; float w = float(aS.w) / 255.; vec4 q = vec4(p, 1.); mat3x4 m; for (int i = 0; i < 3; i++) m[i] = mix(texelFetch(uBones, ivec2(b + i, uRow), 0), texelFetch(uBones, ivec2(a + i, uRow), 0), w); p = q * m; n = vec4(n, 0.) * m; } else vG = aX.y;
+  if (uRow >= 0) { float w = float(aS.w) / 255., right = smoothstep(.055, -.055, p.x); vec4 q = vec4(p, 1.); mat3x4 m; for (int i = 0; i < 3; i++) m[i] = mix(joint(aS.z, i, right), joint(aS.y, i, right), w); p = q * m; n = vec4(n, 0.) * m; } else vG = aX.y;
   if (uWave.x > 0.) { float d = uLo.y + uSize.y - p.y, t = uWave.y, k = uWave.x * d * d; p.z += k * (.030 * sin(p.x * 7. + d * 3. - t * 1.7 + uWave.z) + .050 * sin(d * 5.2 - t * 2.3 + uWave.z * 2.) + uWave.w * .28); }
   vec4 q = uM * vec4(p, 1.); vP = q.xyz; vN = mat3(uM) * n; vC = uTone[aS.x]; vA = aX.x; gl_Position = uVP * q; }`, LIT],
   // everything that never moves, joined into one
@@ -62,6 +65,14 @@ uniform mat4 uVP, uM; uniform vec4 uWinBox; out vec2 vU; void main() { vec2 q = 
 in vec2 vU; out vec4 o; uniform vec4 uWinBox, uState; uniform vec3 uSky, uMoonC, uTint; uniform float uExp, uRed, uMoon; uniform sampler2D uPane;
 void main() { vec2 q = (vU * 2. - 1.) * uWinBox.xy; float w = uWinBox.x * .955, r = w * 2.1, top = uWinBox.y * .985, rise = sqrt(r * r - (r - w) * (r - w)), y = -q.y; if (abs(q.x) > w || y < -top || (y > top - rise && length(vec2(abs(q.x) + r - w, y - top + rise)) > r)) discard;
   vec4 t = texture(uPane, vU); vec3 L = uSky * uState.x * (1. + .3 * max(0., .5 - vU.y)) + uMoonC * uMoon * .05 + vec3(1., .62, .26) * uState.y + vec3(1., .85, .6) * uState.z, c = mix(vec3(.012, .017, .034), pow(t.rgb, vec3(1.75)) * 1.45 * L * 1.25, t.a); c *= uExp * uTint; c = clamp((c * (2.51 * c + .03)) / (c * (2.43 * c + .59) + .14), 0., 1.); o = vec4(sqrt(c), 1.); }`],
+  // daylight slanting in through the windows that held, between the walls and the people
+  beam: [`${HEAD}
+uniform vec3 uCX, uCY, uCZ; uniform vec2 uTan, uShift; out vec3 vD; void main() { vec2 q = vec2(gl_VertexID % 2, gl_VertexID / 2) * 4. - 1.; vD = -uCZ + uCX * (q.x + uShift.x) * uTan.x + uCY * (q.y + uShift.y) * uTan.y; gl_Position = vec4(q, 0., 1.); }`, `${HEAD}
+in vec3 vD; out vec4 o; uniform vec3 uEye, uHue[5]; uniform vec2 uWinA[5]; uniform vec4 uWinBox, uRay[5];
+void span(float a, float b, inout float lo, inout float hi) { if (abs(b) < 1e-5) { if (abs(a) > 1.) hi = -1.; return; } float p = (-1. - a) / b, q = (1. - a) / b; lo = max(lo, min(p, q)); hi = min(hi, max(p, q)); }
+void main() { vec3 d = normalize(vD), s = vec3(0.); float end = min(d.y < 0. ? uEye.y / -d.y : 30., 9.);
+  for (int i = 0; i < 5; i++) if (uRay[i].w > .01) { vec3 D = uRay[i].xyz, n = vec3(-uWinA[i].x, 0., uWinA[i].y), x = vec3(uWinA[i].y, 0., uWinA[i].x); float k = dot(D, n), t0 = (-(uWinBox.w + .19) - dot(uEye, n)) / k, t1 = -dot(d, n) / k, lo = 0., hi = end; span((dot(uEye, x) + dot(D, x) * t0) / uWinBox.x, (dot(d, x) + dot(D, x) * t1) / uWinBox.x, lo, hi); span((uEye.y + D.y * t0 - uWinBox.z) / uWinBox.y, (d.y + D.y * t1) / uWinBox.y, lo, hi); if (t1 > 0.) lo = max(lo, -t0 / t1); else hi = min(hi, -t0 / min(t1, -1e-5)); if (hi > lo) s += uHue[i] * uRay[i].w * (hi - lo) * .16; }
+  o = vec4(sqrt(s), 1.) * step(.0001, s.r + s.g + s.b); }`],
   // flames, their glow, and falling glass: soft round lights
   spark: [`${HEAD}
 layout(location=0) in vec4 aA; layout(location=1) in vec4 aB; uniform mat4 uVP; uniform vec3 uCX, uCY; out vec2 vQ; out vec4 vB;
@@ -90,6 +101,7 @@ export class Veil {
     const gl = this.gl, bytes = meta.verts * 16, vb = gl.createBuffer(), ib = gl.createBuffer(); this.raw = { v: new DataView(buffer, 0, bytes), i: new Uint16Array(buffer.slice(bytes)) }; gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(buffer, 0, bytes), gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, this.raw.i, gl.STATIC_DRAW);
     for (const [k, m] of Object.entries(meta.meshes)) this.meshes[k] = { ...m, vao: this.wire(vb, ib, m.v * 16), at: m.i * 2 };
     { const n = 2 * 9, b = new ArrayBuffer(n * 16), v = new DataView(b), ix = []; for (let i = 0; i < n; i++) { v.setUint16(i * 16, (i % 2) * 65535, true); v.setUint16(i * 16 + 2, ((i >> 1) / 8) * 65535, true); v.setUint8(i * 16 + 6, 255); v.setUint8(i * 16 + 12, 34); if (i < n - 2 && !(i % 2)) ix.push(i, i + 1, i + 3, i, i + 3, i + 2); } const q = gl.createBuffer(), e = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, q); gl.bufferData(gl.ARRAY_BUFFER, b, gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, e); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(ix), gl.STATIC_DRAW); const vao = this.wire(q, e, 0); this.meshes.banner = { vao, lo: [-0.31, -1.5, 0], size: [0.62, 1.5, 0.001], count: ix.length, at: 0 }; this.meshes.card = { vao, lo: [-0.0425, -0.0675, 0], size: [0.085, 0.135, 0.001], count: ix.length, at: 0, paper: true }; }
+    for (const [name, m] of Object.entries(batSculptures(29, 5))) { const q = gl.createBuffer(), e = gl.createBuffer(); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, q); gl.bufferData(gl.ARRAY_BUFFER, m.corners, gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, e); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.index, gl.STATIC_DRAW); this.meshes[name] = { vao: this.wire(q, e, 0), lo: m.lo, size: m.size, count: m.index.length, at: 0 }; }
   }
   wire(vb, ib, at) { const gl = this.gl, vao = gl.createVertexArray(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); for (let i = 0; i < 4; i++) gl.enableVertexAttribArray(i); gl.vertexAttribPointer(0, 3, gl.UNSIGNED_SHORT, true, 16, at); gl.vertexAttribPointer(1, 2, gl.UNSIGNED_BYTE, true, 16, at + 6); gl.vertexAttribPointer(2, 2, gl.SHORT, true, 16, at + 8); gl.vertexAttribIPointer(3, 4, gl.UNSIGNED_BYTE, 16, at + 12); gl.bindVertexArray(null); return vao; }
   // The room never changes, so its hundred and fifty pieces are set in place once and drawn as one.
@@ -115,12 +127,13 @@ export class Veil {
     this.old = [() => { gl.deleteFramebuffer(fb); gl.deleteFramebuffer(ff); gl.deleteRenderbuffer(rc); gl.deleteRenderbuffer(rd); gl.deleteTexture(t); }];
   }
   use(name) { const g = this.progs[name]; this.gl.useProgram(g.p); return g.u; }
-  lights(u, s) { const gl = this.gl; gl.uniformMatrix4fv(u.uVP, false, s.cam.vp); gl.uniform3fv(u.uEye, s.cam.eye); gl.uniform3fv(u.uAmbU, s.ambU); gl.uniform3fv(u.uAmbD, s.ambD); gl.uniform4fv(u.uCan, s.candle); gl.uniform4fv(u.uTorch, s.torches); gl.uniform4fv(u.uLan, s.lantern); gl.uniform3fv(u.uLanC, s.lanternC); gl.uniform3fv(u.uWinC, s.winC); gl.uniform2fv(u.uWinA, s.winA); gl.uniform4fv(u.uWinBox, s.winBox); gl.uniform3fv(u.uMoonD, s.moonD); gl.uniform3fv(u.uMoonC, s.moonC); gl.uniform1i(u.uMoonWin, s.moonWin); gl.uniform1f(u.uExp, s.exposure); gl.uniform1f(u.uRed, s.red); gl.uniform3fv(u.uTint, s.tint); gl.uniform4fv(u.uWho, s.who); }
+  lights(u, s) { const gl = this.gl; gl.uniformMatrix4fv(u.uVP, false, s.cam.vp); gl.uniform3fv(u.uEye, s.cam.eye); gl.uniform3fv(u.uAmbU, s.ambU); gl.uniform3fv(u.uAmbD, s.ambD); gl.uniform4fv(u.uCan, s.candle); gl.uniform4fv(u.uTorch, s.torches); gl.uniform4fv(u.uLan, s.lantern); gl.uniform3fv(u.uLanC, s.lanternC); gl.uniform3fv(u.uWinC, s.winC); gl.uniform2fv(u.uWinA, s.winA); gl.uniform4fv(u.uWinBox, s.winBox); gl.uniform3fv(u.uMoonD, s.moonD); gl.uniform3fv(u.uMoonC, s.moonC); gl.uniform1i(u.uMoonWin, s.moonWin); gl.uniform1f(u.uExp, s.exposure); gl.uniform1f(u.uRed, s.red); gl.uniform3fv(u.uTint, s.tint); gl.uniform4fv(u.uWho, s.who); gl.uniform4fv(u.uRay, s.rays); gl.uniform3fv(u.uHue, SUNLIT); }
   draw(s) {
     const gl = this.gl, c = s.cam; if (this.lost) return; if (!this.room) this.join(s.still);
     gl.bindTexture(gl.TEXTURE_2D, this.boneTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, WIDE, this.rows, gl.RGBA, gl.FLOAT, this.bones);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fb); gl.viewport(0, 0, this.sw, this.sh); gl.clearColor(0.03, 0.03, 0.045, 1); gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.activeTexture(gl.TEXTURE0);
     let u = this.use('still'); this.lights(u, s); gl.uniform1f(u.uFade, 1); gl.uniform1f(u.uGrow, 1); gl.uniform1f(u.uGlow, 0); gl.bindVertexArray(this.room.vao); gl.drawElements(gl.TRIANGLES, this.room.count, gl.UNSIGNED_INT, 0);
+    if ([3, 7, 11, 15, 19].some((i) => s.rays[i] > 0.01)) { u = this.use('beam'); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.uniform3fv(u.uEye, c.eye); gl.uniform3fv(u.uCX, c.x); gl.uniform3fv(u.uCY, c.y); gl.uniform3fv(u.uCZ, c.z); gl.uniform2f(u.uTan, c.tx, c.ty); gl.uniform2f(u.uShift, c.sx, c.sy); gl.uniform2fv(u.uWinA, s.winA); gl.uniform4fv(u.uWinBox, s.winBox); gl.uniform4fv(u.uRay, s.rays); gl.uniform3fv(u.uHue, SUNLIT); gl.bindVertexArray(this.empty); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); }
     u = this.use('moving'); this.lights(u, s); gl.uniform1i(u.uBones, 0); let pal = null, ghost = false;
     for (const it of s.items) { const m = this.meshes[it.mesh]; if (!m) continue; const fade = it.fade ?? 1; if (fade < 0.02) continue; if (fade < 1 !== ghost) { ghost = fade < 1; if (ghost) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); } else gl.disable(gl.BLEND); }
       if (it.pal !== pal || it.emblem != null) { gl.uniform4fv(u.uTone, tones(it.pal, it.emblem)); pal = it.emblem != null ? null : it.pal; } gl.uniformMatrix4fv(u.uM, false, it.m); gl.uniform3fv(u.uLo, m.lo); gl.uniform3fv(u.uSize, m.size); gl.uniform1i(u.uRow, it.row ?? -1); gl.uniform4fv(u.uWave, it.wave ?? NONE); gl.uniform1f(u.uFade, fade); gl.uniform1f(u.uGrow, it.grow ?? 1); gl.uniform1f(u.uGlow, (it.glow ?? 0) + (m.paper ? 0.5 : 0)); gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_SHORT, m.at); }
@@ -129,10 +142,13 @@ export class Veil {
     const d = this.sparks; let n = 0; const put = (p, r, col, tall = 1) => { if (n < 400) d.set([p[0], p[1], p[2], r, col[0], col[1], col[2], tall], n++ * 8); };
     for (const f of s.flames) { const life = f.f[1] * f.f[2], r = f.at[3], p = [f.at[0], f.at[1] + r * 0.8, f.at[2]]; if (life < 0.05) continue; if (f.big) { put(p, r * 1.9, [1.5 * life, 0.80 * life, 0.24 * life], 1.45); put(p, r * 6.5, [0.42 * life, 0.18 * life, 0.05 * life]); } else { put(p, Math.max(r * 1.15, 0.026), [1.9 * life, 1.25 * life, 0.55 * life], 1.5); put(p, r * 7, [0.40 * life, 0.19 * life, 0.06 * life]); } }
     if (s.shards && this.bits) for (const [i, r] of this.bits) { if (n > 380) break; const o = i * 8; if (s.shards[o + 3] > 0.5) put([s.shards[o], s.shards[o + 1], s.shards[o + 2]], r * 0.9, HUES[i % HUES.length]); }
+    if (s.puffs) for (const p of s.puffs) if (p.fog) { if (n > 380) break; const k = p.age / p.life, a = p.a * Math.min(1, p.age * 1.6) * (1 - k); put(p.p, p.size * 1.25, [0.20 * a, 0.24 * a, 0.33 * a]); }
     if (n) { u = this.use('spark'); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false); gl.uniformMatrix4fv(u.uVP, false, c.vp); gl.uniform3fv(u.uCX, c.x); gl.uniform3fv(u.uCY, c.y); gl.bindVertexArray(this.sparkVao); gl.bindBuffer(gl.ARRAY_BUFFER, this.sparkB); gl.bufferSubData(gl.ARRAY_BUFFER, 0, d, 0, n * 8); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n); gl.disable(gl.BLEND); gl.depthMask(true); }
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.fb); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.ff); gl.blitFramebuffer(0, 0, this.sw, this.sh, 0, 0, this.sw, this.sh, gl.COLOR_BUFFER_BIT, gl.NEAREST); gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);
     u = this.use('soft'); gl.disable(gl.DEPTH_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.W, this.H); gl.bindVertexArray(this.empty); gl.bindTexture(gl.TEXTURE_2D, this.flat); gl.uniform1i(u.uA, 0); const r = (this.focus ?? 9) / 2; gl.uniform2f(u.uPx, r / this.sw, r / this.sh); gl.uniform1f(u.uTime, s.time * 61); gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   dispose() { this.gl.getExtension('WEBGL_lose_context')?.loseContext(); }
 }
+// the colour each window throws, once the day is behind it
+const SUNLIT = new Float32Array([0.34, 0.46, 1.0, 0.95, 0.80, 0.42, 1.0, 0.34, 0.42, 0.66, 0.40, 1.0, 0.32, 0.88, 0.66]);
 const NONE = new Float32Array(4), HUES = [[0.30, 0.06, 0.05], [0.05, 0.09, 0.32], [0.28, 0.18, 0.05], [0.05, 0.20, 0.12], [0.20, 0.07, 0.26], [0.22, 0.24, 0.28]];

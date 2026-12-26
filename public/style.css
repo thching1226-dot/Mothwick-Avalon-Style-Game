@@ -40,40 +40,65 @@ button, input { font: inherit; color: inherit; }
 button { cursor: pointer; touch-action: manipulation; }
 :focus-visible { outline: 3px solid var(--linen); outline-offset: 4px; }
 
-/* The front page stands before a brick wall lit by two torches, one out of sight on each side.
-   It is the same wall twice, lit from the left and from the right; the two are added up, and each flame flickers by itself. */
-#wall { position: fixed; inset: 0; overflow: hidden; pointer-events: none; background: #120D13; opacity: 0; visibility: hidden; transition: opacity .9s, visibility 0s .9s; }
-.lit .home #wall { opacity: 1; visibility: visible; transition: opacity .9s; }
-#wall i { position: absolute; inset: -2%; background: url(/art/bricks-l.webp) 50% 0 / 27rem; -webkit-mask-image: var(--fall); mask-image: var(--fall); --fall: radial-gradient(130vmax 105vmax at -6% 12%, #000 14%, rgb(0 0 0 / .74) 40%, rgb(0 0 0 / .4) 70%, rgb(0 0 0 / .2)); animation: torch 5.3s linear infinite; }
-#wall i + i { background-image: url(/art/bricks-r.webp); mix-blend-mode: screen; --fall: radial-gradient(115vmax 95vmax at 106% 4%, #000 10%, rgb(0 0 0 / .62) 38%, rgb(0 0 0 / .2) 72%, transparent); animation-duration: 6.7s; animation-delay: -3.1s; }
-#wall::after { content: ''; position: absolute; inset: 0; background: radial-gradient(30rem 46% at 50% 70%, rgb(20 13 20 / .5), rgb(20 13 20 / .1)); }
-.home .lede { background: radial-gradient(closest-side, rgb(18 13 19 / .62), rgb(18 13 19 / .4) 60%, transparent); }
-.home .lede, .home label { text-shadow: 0 1px 2px #120D13, 0 0 .5em #120D13, 0 0 1em rgb(18 13 19 / .8); }
-/* In a room, the wall gives way to the hall itself: everyone round the table, out of focus, doing what they are doing on the big screen.
+/* ---------------------------------------------------------------- the castle gate, behind the front page
+   Everything hangs off --h, the height of the picture. It covers 8 metres, from 7.25 down, seen from 14 metres away and 2.6 up;
+   the doors hang 0.86 behind the wall. The page's own perspective is set to match, so the doors swing in the same space the stones are drawn in. */
+#gate { position: fixed; inset: 0 0 auto; height: 100lvh; overflow: hidden; pointer-events: none; background: #0B090D; opacity: 0; transition: opacity .7s; --h: max(100lvh, 156.3vw); --m: calc(var(--h) / 8); }
+html.lit #gate { opacity: 1; } #gate.through { visibility: hidden; }
+#gate.waiting::after { content: 'Lighting the candles'; position: absolute; inset: auto 0 9%; text-align: center; font: 600 2rem var(--title); color: #F1D9A8; text-shadow: 0 1px 3px #000, 0 0 1em #000; animation: appear .8s .6s both; }
+#gate.opening { background: none; }
+.yard { position: absolute; left: 50%; top: calc(50lvh - var(--h) * .5); width: calc(var(--h) * .64); height: var(--h); margin-left: calc(var(--h) * -.32); transform-origin: 50% 66%; will-change: transform, opacity; }
+#gate:not(.opening) .yard::before { content: ''; position: absolute; left: 30%; right: 30%; top: 28%; bottom: 8%; background: #0A0608; } /* the dark behind the doors */
+.front { position: absolute; inset: 0; background: url(/art/gate.webp) 0 0 / 100% 100%; }
+.hinges { position: absolute; inset: 0; perspective: calc(var(--h) * 1.75); perspective-origin: 50% 58.1%; }
+.door { position: absolute; top: 30.45%; height: 58.88%; width: calc(var(--m) * 1.0457); backface-visibility: hidden; will-change: transform; }
+.door i, .door b { position: absolute; inset: 0; background: url(/art/gate-door.webp) 0 0 / 200% 100%; }
+.door b { background: #0A0504; opacity: 0; -webkit-mask: url(/art/gate-door.webp) 0 0 / 200% 100%; mask: url(/art/gate-door.webp) 0 0 / 200% 100%; } /* a door turned edge-on to the torches is in the dark */
+.door.l { right: 50%; transform-origin: 5.4% 50%; } .door.r { left: 50%; transform-origin: 94.6% 50%; }
+.door.r i { background-position: 100% 0; } .door.r b { -webkit-mask-position: 100% 0; mask-position: 100% 0; }
+/* light finding its way round barred doors, while the hall behind them is got ready */
+.seam { position: absolute; left: 50%; top: 32%; bottom: 11%; width: calc(var(--m) * .05); margin-left: calc(var(--m) * -.025); z-index: 1; opacity: 0; background: linear-gradient(90deg, transparent, rgb(255 214 140 / .9) 40%, #FFF4D6 50%, rgb(255 214 140 / .9) 60%, transparent); box-shadow: 0 0 calc(var(--m) * .3) calc(var(--m) * .06) rgb(255 176 84 / .45); transition: opacity .8s; }
+.waiting .seam { opacity: 1; animation: seep 2.6s ease-in-out infinite alternate; } @keyframes seep { from { opacity: .45; } }
+/* the torches */
+.fire { position: absolute; bottom: 60.9%; width: calc(var(--m) * .62); height: calc(var(--m) * .92); overflow: hidden; -webkit-mask: linear-gradient(transparent, #000 12%); mask: linear-gradient(transparent, #000 12%); }
+.fire.l { left: calc(50% - var(--m) * 1.553 - var(--m) * .31); } .fire.r { left: calc(50% + var(--m) * 1.553 - var(--m) * .31); }
+.fire i { position: absolute; top: 0; left: 0; width: 3200%; height: 100%; background: url(/art/flames.webp) 0 0 / 100% 100%; animation: burning 2s steps(32) infinite; }
+.fire.r i { animation-delay: -.85s; } @keyframes burning { to { transform: translate3d(-100%, 0, 0); } }
+.glow { position: absolute; width: calc(var(--m) * 4.4); height: calc(var(--m) * 4.4); top: calc(var(--m) * .72); background: radial-gradient(closest-side, rgb(255 168 78 / .34), rgb(255 140 50 / .13) 34%, transparent); animation: torch 5.3s linear infinite; }
+.glow.l { left: calc(50% - var(--m) * 3.75); } .glow.r { right: calc(50% - var(--m) * 3.75); animation-duration: 6.7s; animation-delay: -3.1s; }
+.shaft { position: absolute; inset: 0; background: url(/art/rays.webp) 0 0 / 100% 100%; opacity: 0; will-change: transform, opacity; }
+.blaze { position: absolute; inset: 0; opacity: 0; will-change: opacity; background: radial-gradient(90vmax 80vmax at 50% 60%, #FFF6DC, rgb(255 226 160 / .92) 22%, rgb(250 184 96 / .62) 48%, rgb(160 88 36 / .28) 74%, transparent); }
+@media (min-aspect-ratio: 16/25) {
+  #gate { --h: max(100lvh, 58.2vw); }
+  .yard { width: calc(var(--h) * 1.72); margin-left: calc(var(--h) * -.86); } .front { background-image: url(/art/gate-wide.webp); }
+  .shaft { left: 50%; right: auto; width: calc(var(--h) * .64); margin-left: calc(var(--h) * -.32); }
+}
+/* Through the gate is the hall itself: everyone round the table, out of focus, doing what they are doing on the big screen.
    A still picture of it is there from the start; the living one fades in over it when it is ready. */
-#veil { position: fixed; inset: 0 0 auto; height: 100lvh; overflow: hidden; pointer-events: none; background: #120D13 url(/art/veil.webp) 50% 50% / cover; opacity: 0; visibility: hidden; transition: opacity 1.1s ease-in-out, visibility 0s 1.1s; }
-.hazy #veil { opacity: 1; visibility: visible; transition: opacity 1.1s ease-in-out; }
-.hazy #wall { transition-delay: .9s; }
+#veil { position: fixed; inset: 0 0 auto; height: 100lvh; overflow: hidden; pointer-events: none; background: #120D13 url(/art/veil.webp) 50% 50% / cover; visibility: hidden; transition: visibility 0s 1.2s; }
+.hazy #veil { visibility: visible; transition: none; }
 #veil canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 1.4s ease-in-out; }
 #veil.live canvas { opacity: 1; }
-#veil::after { content: ''; position: absolute; inset: 0; background: linear-gradient(rgb(22 16 26 / .64), rgb(22 16 26 / .48) 24%, rgb(22 16 26 / .54) 60%, rgb(22 16 26 / .74)); }
+/* what became of a window fills the screen, and melts back into the hall when it is over */
+#show { position: absolute; inset: 0; z-index: 1; opacity: 0; transition: opacity .9s ease-in-out; } #show.on { opacity: 1; transition: opacity .35s ease-out; }
+#show .film, #show img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 42%; }
+#show::after { content: ''; position: absolute; inset: 0; background: linear-gradient(rgb(10 7 12 / .7), transparent 16%, transparent 56%, rgb(10 7 12 / .82) 82%); }
+#veil::after { content: ''; position: absolute; inset: 0; background: linear-gradient(rgb(22 16 26 / .64), rgb(22 16 26 / .48) 24%, rgb(22 16 26 / .54) 60%, rgb(22 16 26 / .74)); transition: opacity .9s; }
+#veil.film-on::after { opacity: 0; transition-duration: .35s; }
 .hazy #light i { opacity: 0; }
 .hazy { --dim: #DBD0CA; } /* quiet words need a little more light over a moving picture */
 :where(.hazy #stage) :where(p, h2, h3) { text-shadow: 0 1px 3px rgb(18 12 20 / .75), 0 0 1em rgb(18 12 20 / .5); }
-@media (min-width: 48rem) { #wall i { background-size: 34rem; } #wall::after { background: rgb(20 13 20 / .22); } }
 /* a flame: mostly steady, now and then a dip and a leap */
 @keyframes torch { 0%, 100% { opacity: .86; } 4% { opacity: .94; } 7% { opacity: .82; } 11% { opacity: .97; } 19% { opacity: .89; } 27% { opacity: .96; } 30% { opacity: .78; } 32% { opacity: .9; } 35% { opacity: .84; } 41% { opacity: .99; } 53% { opacity: .9; } 58% { opacity: .95; } 61% { opacity: .8; } 64% { opacity: .93; } 72% { opacity: .87; } 78% { opacity: 1; } 81% { opacity: .85; } 88% { opacity: .94; } 93% { opacity: .83; } }
 
 /* coloured light falling on the wall from the windows that hold */
 #light { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
-#light i, #wall b { position: absolute; top: -14vh; width: 70vw; max-width: 34rem; height: 100vh; transform: translateX(-50%) skewX(-7deg); opacity: 0; transition: opacity 1.6s; background: radial-gradient(50% 50% at 50% 50%, var(--c), transparent); }
-#light i:nth-child(1), #wall b:nth-child(1) { left: 12%; --c: rgb(74 116 255 / .42); }
-#light i:nth-child(2), #wall b:nth-child(2) { left: 31%; --c: rgb(255 214 130 / .3); }
-#light i:nth-child(3), #wall b:nth-child(3) { left: 50%; --c: rgb(255 58 92 / .36); }
-#light i:nth-child(4), #wall b:nth-child(4) { left: 69%; --c: rgb(172 96 255 / .4); }
-#light i:nth-child(5), #wall b:nth-child(5) { left: 88%; --c: rgb(40 220 180 / .32); }
-#wall div { position: absolute; inset: 0; mix-blend-mode: color-dodge; } /* on brick, colour falls on the faces and not into the joints */
-#wall b { opacity: .62; top: 2rem; }
+#light i { position: absolute; top: -14vh; width: 70vw; max-width: 34rem; height: 100vh; transform: translateX(-50%) skewX(-7deg); opacity: 0; transition: opacity 1.6s; background: radial-gradient(50% 50% at 50% 50%, var(--c), transparent); }
+#light i:nth-child(1) { left: 12%; --c: rgb(74 116 255 / .42); }
+#light i:nth-child(2) { left: 31%; --c: rgb(255 214 130 / .3); }
+#light i:nth-child(3) { left: 50%; --c: rgb(255 58 92 / .36); }
+#light i:nth-child(4) { left: 69%; --c: rgb(172 96 255 / .4); }
+#light i:nth-child(5) { left: 88%; --c: rgb(40 220 180 / .32); }
 .home #light i { opacity: 0; }
 body.red #light i { --c: rgb(255 32 60 / .3); opacity: .7; }
 
@@ -106,13 +131,14 @@ body.red #light i { --c: rgb(255 32 60 / .3); opacity: .7; }
 .key[aria-expanded=true] svg { fill: var(--lead); } .key[aria-expanded=true] .l { stroke: var(--lead); fill: none; }
 .key[aria-disabled=true] { opacity: .38; transform: none; cursor: default; }
 
-/* home: the great window */
+/* the front page: the name over the arch, and a board hung before the doors */
 #scene { container-type: inline-size; position: relative; }
-.great { position: relative; height: 74cqw; overflow: hidden; margin-bottom: -7cqw; -webkit-mask-image: linear-gradient(#000 78%, transparent); mask-image: linear-gradient(#000 78%, transparent); }
-.great img { position: absolute; left: 50%; bottom: 3cqw; width: 104cqw; height: 104cqw; transform: translateX(-50%); filter: drop-shadow(0 0 9cqw rgb(255 170 80 / .35)); }
-.great::after { content: ''; position: absolute; inset: -30% -60%; background: linear-gradient(100deg, transparent 36%, rgb(14 10 18 / .62) 47%, rgb(14 10 18 / .62) 55%, transparent 66%); animation: cloud 17s linear infinite; }
-@keyframes cloud { from { transform: translateX(-46%); } to { transform: translateX(46%); } }
-#scene h1 { position: relative; text-align: center; font-weight: 700; font-size: 22cqw; line-height: .86; letter-spacing: -.01em; margin-bottom: .16em; text-shadow: 0 .04em 0 var(--lead), 0 0 .5em var(--stone), 0 0 .2em var(--stone); }
+#scene h1 { text-align: center; font-weight: 700; font-size: min(21.5cqw, 15vh, 9rem); line-height: .86; letter-spacing: -.01em; padding-top: max(1.125rem, env(safe-area-inset-top)); color: #F8EBD0; text-shadow: 0 .035em 0 #1A0F0C, 0 .07em .12em rgb(8 4 6 / .9), 0 0 .6em rgb(8 4 6 / .75), 0 0 1.4em rgb(255 150 60 / .28); }
+#scene .lede { padding: .5rem 1rem 0; } @media (min-width: 48rem) { #scene .lede { padding-top: 1.375rem; font-size: 1.375rem; } } .lede { font-size: 1.1875rem; line-height: 1.3; text-align: center; text-shadow: 0 1px 2px #120D13, 0 0 .5em #120D13, 0 0 1em rgb(18 13 19 / .8); }
+.home #view { justify-content: space-between; } .home #stage { flex: none; padding-block: 1rem .875rem; } .home .field { text-align: center; } .home .field input { text-align: center; } .home .field input.code { text-indent: .2em; }
+.slab { display: grid; gap: .875rem; padding: 1rem; background: linear-gradient(rgb(33 24 27 / .84), rgb(22 16 20 / .90)); border-radius: 4px; box-shadow: 0 0 0 2px var(--lead), 0 0 0 3px #5D5148, inset 0 1px 0 rgb(255 226 180 / .12), 0 1rem 2.5rem rgb(0 0 0 / .55); }
+/* the page steps aside while you walk through the gate */
+#app { transition: opacity .55s ease-out; } .passing #app { opacity: 0; pointer-events: none; transition-duration: .28s; }
 
 /* the five windows */
 .row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 1.8cqw; padding: .25rem 4cqw 0; }
@@ -130,6 +156,14 @@ li[data-state=broken] .gone { opacity: 1; }
 li[data-state=now] .plaque { background: var(--amber); color: var(--lead); box-shadow: 0 0 1rem rgb(245 171 46 / .55); }
 li[data-state=held] .plaque, li[data-state=broken] .plaque { visibility: hidden; }
 
+/* a window that held goes on throwing its colours into the room; one that broke lets the fog in */
+.pane::before, .pane::after { content: ''; position: absolute; pointer-events: none; opacity: 0; transition: opacity 1.6s; }
+.pane::before { left: -8%; right: -8%; top: 62%; height: 92%; z-index: 1; background: linear-gradient(var(--c, rgb(255 214 150 / .55)), transparent 88%); -webkit-mask: linear-gradient(90deg, transparent, #000 26%, #000 74%, transparent); mask: linear-gradient(90deg, transparent, #000 26%, #000 74%, transparent); transform: perspective(12rem) rotateX(-38deg); transform-origin: 50% 0; mix-blend-mode: screen; }
+[data-state=held] .pane::before { opacity: .85; }
+.row li:nth-child(1), .great-row li:nth-child(1) { --c: rgb(92 130 255 / .75); } .row li:nth-child(2), .great-row li:nth-child(2) { --c: rgb(255 220 130 / .62); } .row li:nth-child(3), .great-row li:nth-child(3) { --c: rgb(255 84 110 / .70); } .row li:nth-child(4), .great-row li:nth-child(4) { --c: rgb(180 112 255 / .72); } .row li:nth-child(5), .great-row li:nth-child(5) { --c: rgb(70 226 186 / .60); }
+.pane::after { left: -34%; right: -34%; top: 34%; bottom: -26%; background: radial-gradient(40% 24% at 42% 30%, rgb(196 208 236 / .50), transparent), radial-gradient(46% 20% at 62% 58%, rgb(186 198 230 / .46), transparent), radial-gradient(58% 16% at 46% 84%, rgb(178 190 224 / .50), transparent); }
+[data-state=broken] .pane::after { opacity: .8; animation: drift 7s ease-in-out infinite alternate; } @keyframes drift { from { transform: translate3d(-7%, -3%, 0) scale(.96); } to { transform: translate3d(7%, 4%, 0) scale(1.08); } }
+
 .candles { display: flex; gap: .5rem; align-items: end; flex: none; }
 .candle { position: relative; width: .5rem; height: 1.125rem; background: linear-gradient(90deg, #C9AE84, #FFF3D6 45%, #B08D63); border-radius: 1px 1px 0 0; box-shadow: 0 .125rem 0 .125rem #6B4A2C; }
 .candle::before { content: ''; position: absolute; left: 50%; bottom: 100%; width: .5625rem; height: .9375rem; margin-left: -.28rem; background: radial-gradient(50% 60% at 50% 68%, #FFFBE6 22%, #FFC04A 52%, #F0701C 82%); border-radius: 50% 50% 48% 48% / 74% 74% 30% 30%; filter: drop-shadow(0 0 .4rem rgb(255 160 60 / .95)); transform-origin: 50% 100%; animation: flicker 1.7s ease-in-out infinite alternate; }
@@ -142,7 +176,7 @@ li[data-state=held] .plaque, li[data-state=broken] .plaque { visibility: hidden;
 /* the stage */
 #stage { flex: 1 0 auto; padding: .5rem 1rem 0; display: flex; flex-direction: column; }
 .act { flex: 1; display: flex; flex-direction: column; gap: 1rem; }
-.foot { margin-top: auto; display: grid; gap: .75rem; position: sticky; bottom: 0; padding: 1.25rem 1rem .875rem; margin-inline: -1rem; background: linear-gradient(transparent, rgb(22 17 28 / .97) 1.25rem); z-index: 1; }
+.foot { margin-top: auto; display: grid; gap: .75rem; position: sticky; bottom: 0; padding: 1.25rem 1rem .875rem; margin-inline: -1rem; background: linear-gradient(transparent, rgb(22 17 28) 1.25rem); z-index: 1; }
 .wait { color: var(--dim); }
 
 /* buttons are panes of glass held in lead */
@@ -163,14 +197,13 @@ li[data-state=held] .plaque, li[data-state=broken] .plaque { visibility: hidden;
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: .875rem; }
 
 /* home form */
-.lede { font-size: 1.3125rem; line-height: 1.3; text-align: center; }
 .field { display: grid; gap: .25rem; }
 .field label { font-weight: 700; }
 .field input { width: 100%; min-height: 3.25rem; padding: .5rem .875rem; font-size: 1.375rem; background: #110D16; color: var(--linen); border: 0; border-radius: 3px; box-shadow: inset 0 2px 8px #000, 0 0 0 1px var(--mortar); }
 .field input:focus { outline: 0; box-shadow: inset 0 2px 8px #000, 0 0 0 2px var(--amber), 0 0 1.25rem rgb(245 171 46 / .25); }
 .field input::placeholder { color: #9A8EA3; }
 .field input.code { font-weight: 700; font-size: 1.625rem; letter-spacing: .2em; text-transform: uppercase; }
-.joinrow { display: grid; grid-template-columns: 1fr 1fr; gap: .875rem; align-items: end; }
+.joinrow { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; align-items: end; } .joinrow .btn { min-height: 3.25rem; }
 
 /* people */
 .people { display: grid; grid-template-columns: 1fr 1fr; gap: .625rem; }
@@ -238,6 +271,7 @@ button.person[aria-disabled=true] { opacity: .5; cursor: default; }
 .fx { position: relative; width: calc(100% + 2rem); margin: 0 -1rem; height: min(21rem, 41dvh); background: #050407; box-shadow: 0 0 0 1px var(--lead), 0 0 0 2px #51465C; }
 .fx img { display: block; height: 100%; margin: 0 auto; object-fit: contain; }
 .film { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+#ending video.film { object-fit: cover; object-position: 50% 4%; }
 .vista { flex: 1 1 0; min-height: 0; max-height: 24rem; width: 100%; object-fit: contain; filter: drop-shadow(0 0 2rem rgb(255 190 110 / .3)); }
 .vista.dread { filter: drop-shadow(0 0 2.25rem rgb(220 30 60 / .55)); }
 /* a candle flame's own unsteadiness, slow and slight */
@@ -297,40 +331,66 @@ dialog { border: 0; color: var(--linen); }
 #toast { position: fixed; left: 50%; bottom: calc(6.25rem + env(safe-area-inset-bottom)); transform: translate(-50%, .75rem); opacity: 0; transition: opacity .2s, transform .25s; pointer-events: none; width: max-content; max-width: calc(100vw - 2rem); padding: .75rem 1.125rem; background: var(--linen); color: var(--lead); font-weight: 700; border-radius: 3px; box-shadow: 0 .5rem 2rem #000; z-index: 5; }
 #toast.on { opacity: 1; transform: translate(-50%, 0); }
 
-/* phones: everything has to fit between the head and the dock */
-.casement { height: min(33rem, 100dvh - 26rem); min-height: 17rem; }
+/* ---------------------------------------------------------------- phones
+   Every screen is built on the same frame: one margin all round (--edge), one middle line down the page, one gap between things.
+   Words are centred on the middle line; everything with an edge of its own runs from margin to margin. */
+@media (max-width: 47.99rem) {
+  :root { --edge: 1rem; --gap: .75rem; }
+  #bar { display: grid; grid-template-columns: 1fr auto 1fr; gap: .5rem; min-height: 3.75rem; padding: max(.5rem, env(safe-area-inset-top)) var(--edge) .375rem; }
+  #bar .chip { justify-self: start; } #bar .when { grid-column: 2; text-align: center; } #bar .candles { grid-column: 3; justify-self: end; padding-bottom: .25rem; }
+  #dock { padding-inline: var(--edge); }
+  #stage { padding: .625rem var(--edge) 0; }
+  .act { gap: var(--gap); text-align: center; } .act > p, .act > h2 { padding-inline: .25rem; }
+  .foot { margin-inline: calc(var(--edge) * -1); padding: 1.5rem var(--edge) .75rem; }
+  .pair, .people { gap: var(--gap); }
+  /* five windows, the first and last standing on the margins */
+  .row { grid-template-columns: repeat(5, 3.375rem); justify-content: space-between; gap: 0; padding: .25rem var(--edge) 0; } .row li { gap: .3125rem; }
+  .plaque { width: 100%; min-width: 0; padding: 0; }
+  li[data-state=held] .plaque, li[data-state=broken] .plaque { visibility: visible; font: 700 .9375rem/1 Alegreya, sans-serif; background: none; box-shadow: none; } li[data-state=held] .plaque { color: var(--amber); } li[data-state=broken] .plaque { color: var(--rose); }
+  /* two to a line, and an odd one stands in the middle */
+  .people { display: flex; flex-wrap: wrap; justify-content: center; } .people > li { flex: 0 0 calc(50% - var(--gap) / 2); width: auto; }
+  .person { min-height: 3.375rem; position: relative; } .people > li > .person { height: 100%; } .person:not(:has(.mark, .mini)) > span:first-of-type { text-align: center; } .person:has(.x) { padding-inline: 2.25rem; } .person .x { position: absolute; right: 0; top: 50%; margin: -1.375rem 0 0; } #sheet .people > li { flex-basis: 100%; }
+  .cast { display: flex; flex-wrap: wrap; justify-content: center; } .cast li { flex: 0 0 calc((100% - 1.25rem) / 3); }
+  /* the shutters: their stone surround, not the wood, stands on the margins */
+  .casement { width: min(100% - 1.125rem, 23rem); height: min(33rem, 100dvh - 25rem); min-height: 16.5rem; }
+  .invite { grid-template-columns: 7.5rem minmax(0, 1fr); gap: 1rem; text-align: center; } .invite .qr { width: 7.5rem; height: 7.5rem; } .invite .big { font-size: 3.25rem; letter-spacing: .06em; margin-right: -.06em; }
+  .toggle { text-align: left; } .setup legend { width: 100%; text-align: center; padding: 0 0 .5rem; } .setup.slab { gap: 0; padding: .875rem 1rem .25rem; } .setup.slab .toggle:first-of-type { border-top: 0; }
+  .grip h2 { text-align: center; } .inner > p, .inner > .names { text-align: center; } .rules, .log { text-align: left; }
+  /* what became of a window: the film has the whole screen, and the words stand below it */
+  .act.fate-of { justify-content: flex-end; padding-bottom: 1.25rem; min-height: 100%; } .fate-of p { min-height: 3em; }
+  .vista { max-height: 20rem; }
+}
 @media (max-height: 46rem) and (max-width: 47.99rem) {
   h2 { font-size: 1.875rem; }
-  .row { padding-inline: 14cqw; }
-  .act { gap: .75rem; }
   .hint, .vista { display: none; }
-  .btn { min-height: 3.125rem; font-size: 1.5rem; }
-  .fx { height: 14rem; }
-  .casement { height: calc(100dvh - 19rem); min-height: 15rem; }
+  .btn { min-height: 3.125rem; font-size: 1.5rem; } .joinrow .btn { min-height: 3.25rem; }
+  .casement { height: calc(100dvh - 18.75rem); min-height: 14.5rem; }
   #sheet .casement { height: calc(100dvh - 19.5rem); min-height: 13rem; }
-  .foot { padding-block: .75rem .625rem; }
+  .foot { padding-block: 1.25rem .625rem; }
   .verdict { font-size: 2.5rem; }
   .key { min-height: 3.5rem; }
   .key svg { width: 1.625rem; height: 1.625rem; }
+  .slab { gap: .75rem; padding: .875rem; } #scene .lede { font-size: 1.0625rem; }
 }
 @media (max-width: 22rem) {
-  .joinrow { grid-template-columns: 1fr; }
-  .pair .btn { padding-inline: .5rem; }
+  .pair .btn { padding-inline: .375rem; font-size: 1.375rem; } .joinrow .btn { font-size: 1.375rem; padding-inline: .25rem; }
   .card p { font-size: 1rem; } .card .told { font-size: 1.3125rem; }
   .keys { gap: .3125rem; } .key { font-size: 1rem; }
+  .row { grid-template-columns: repeat(5, 3rem); } .invite { grid-template-columns: 6.5rem minmax(0, 1fr); } .invite .qr { width: 6.5rem; height: 6.5rem; } .invite .big { font-size: 2.75rem; }
 }
 
 /* a player on a tablet or laptop: the dock moves to the side, where a hand holding it already is */
 @media (min-width: 48rem) {
-  html:not(.big) #app { max-width: none; display: grid; grid-template: auto minmax(0, 1fr) / 7rem minmax(0, 1fr); }
-  html:not(.big) #dock { grid-area: 1 / 1 / -1 / 2; display: grid; align-content: center; padding: 1rem .75rem; box-shadow: inset -1px 0 0 #5A4F66, .5rem 0 1.25rem rgb(14 10 18 / .55); }
-  html:not(.big) .keys { grid-auto-flow: row; gap: .875rem; }
-  html:not(.big) .key { min-height: 5.25rem; border-radius: 2.75rem 2.75rem 3px 3px; }
-  html:not(.big) #bar { width: 100%; max-width: 36rem; margin: 0 auto; padding-top: 1rem; }
-  html:not(.big) #scene, html:not(.big) #stage { width: 100%; max-width: 36rem; margin-inline: auto; }
+  html:not(.big) body:not(.home) #app { max-width: none; display: grid; grid-template: auto minmax(0, 1fr) / 7rem minmax(0, 1fr); }
+  html:not(.big) body:not(.home) #dock { grid-area: 1 / 1 / -1 / 2; display: grid; align-content: center; padding: 1rem .75rem; box-shadow: inset -1px 0 0 #5A4F66, .5rem 0 1.25rem rgb(14 10 18 / .55); }
+  html:not(.big) body:not(.home) .keys { grid-auto-flow: row; gap: .875rem; }
+  html:not(.big) body:not(.home) .key { min-height: 5.25rem; border-radius: 2.75rem 2.75rem 3px 3px; }
+  html:not(.big) body:not(.home) #bar { width: 100%; max-width: 36rem; margin: 0 auto; padding-top: 1rem; }
+  html:not(.big) body:not(.home) #scene, html:not(.big) body:not(.home) #stage { width: 100%; max-width: 36rem; margin-inline: auto; }
+  .home #app { max-width: none; } .home #dock { background: linear-gradient(transparent, rgb(12 8 11 / .72)); box-shadow: none; } .home .keys { grid-auto-columns: 7.5rem; justify-content: center; }
+  .home form.act { display: grid; gap: 1rem; justify-content: center; grid-template-columns: minmax(0, 25rem); } .home .bigcard { margin: 0; }
   .fx { height: 24rem; width: 100%; margin: 0; }
-  .home .great { height: 60cqw; }
-  .bigcard { display: grid; gap: .75rem; margin: .5rem 0 1.5rem; padding: 1.25rem; background: rgb(23 18 29 / .82); border-radius: 3px; box-shadow: inset 0 1px 0 #5A4F66, 0 .25rem 1rem #0007; }
+  .bigcard p { line-height: 1.35; }
   #sheet[open] { align-items: center; }
   .panel { width: min(36rem, 90vw); border-radius: .5rem; overflow: hidden; }
   .panel::after, .grip::before { display: none; }
@@ -342,18 +402,14 @@ dialog { border: 0; color: var(--linen); }
 @media (min-width: 64rem) and (min-height: 32rem) {
   body { background-size: auto, 46rem; }
   #light i { width: 34vw; max-width: none; }
-  html:not(.big) #view { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); column-gap: 3.5rem; align-content: start; padding: 0 3rem; }
-  html:not(.big) #bar { max-width: none; padding-inline: 3rem; }
-  html:not(.big) #scene { max-width: none; align-self: start; position: sticky; top: 0; }
-  html:not(.big) .home #scene { align-self: center; position: static; padding-top: 1rem; }
-  html:not(.big) #stage { max-width: none; min-height: 100%; padding: .5rem 0 0; }
+  html:not(.big) body:not(.home) #view { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); column-gap: 3.5rem; align-content: start; padding: 0 3rem; }
+  html:not(.big) body:not(.home) #bar { max-width: none; padding-inline: 3rem; }
+  html:not(.big) body:not(.home) #scene { max-width: none; align-self: start; position: sticky; top: 0; }
+  html:not(.big) body:not(.home) #stage { max-width: none; min-height: 100%; padding: .5rem 0 0; }
   html:not(.big) #scene[hidden] + #stage { grid-column: 1 / -1; max-width: 34rem; }
-  html:not(.big) .home #view { align-content: center; }
-  html:not(.big) .home #stage { align-self: center; min-height: 0; padding: 1.5rem 0; }
-  .home .great { height: min(92cqw, 100dvh - 14rem); margin-bottom: -2rem; overflow: visible; -webkit-mask-image: none; mask-image: none; }
-  .home .great img { width: min(86cqw, 100dvh - 18rem); height: min(86cqw, 100dvh - 18rem); bottom: 3rem; }
   .home .great::after { display: none; }
-  .home #scene h1 { font-size: min(20cqw, 10rem); }
+  /* the board before the doors, and beside it, on the wall, how to turn this into the big screen */
+  .home form.act { grid-template-columns: minmax(0, 1fr) 24rem minmax(0, 1fr); gap: 2.5rem; align-items: end; max-width: 80rem; margin: 0 auto; } .home .slab { grid-column: 2; } .home .bigcard { grid-column: 3; max-width: 21rem; }
   .row { padding: .5rem 0 0; }
   .foot { padding-inline: 0; margin-inline: 0; }
 }

@@ -11,7 +11,7 @@ export const meta = JSON.parse(readFileSync(new URL('../public/3d/hall.json', im
 
 export function stage({ code = 'TEST' } = {}) {
   const hall = new Hall({ prepend() {}, clientWidth: 1440, clientHeight: 900 });
-  hall.meta = meta; hall.gfx = { bones: new Float32Array(81 * 12 * 4), reglass() {}, shards() {} }; hall.glass = Array(5).fill({}); hall.panes = Array(5).fill([]); hall.furnish(); hall.w = 1440; hall.h = 900; hall.ready = true;
+  hall.meta = meta; hall.gfx = { bones: new Float32Array(87 * 12 * 4), reglass() {}, shards() {} }; hall.glass = Array(5).fill({}); hall.panes = Array(5).fill([]); hall.furnish(); hall.w = 1440; hall.h = 900; hall.ready = true;
   hall.smash = (i, sudden) => { const q = hall.wins[i]; q.broken = 1; q.grow = 1; void sudden; };
   hall.code = code; return hall;
 }
@@ -39,5 +39,7 @@ export function everything(n, code, each, every, step) {
   play('handed on', after('propose', 2, { lantern: lamp(ids[n - 1], [{ by: ids[2], on: ids[n - 1], window: 1 }]) }), 7);
   play('last blow', after('strike', 4, { waiting: [ids[3]], shownThorns: [ids[3], ids[1]] }), 8);
   const roles = Object.fromEntries(ids.map((id, i) => [id, i === 3 ? 'breaker' : i === 1 ? 'thorn' : 'warden'])); play('end', after('end', 4, { winner: 'vigil', reason: 'glazierSafe', roles }), 9);
-  S.game = null; hall.show(S); go(hall, 6, see('lobby again'), every, step); return hall;
+  S.game = null; hall.show(S); go(hall, 6, see('lobby again'), every, step);
+  // somebody goes, and somebody new comes in with a chair
+  S.players.pop(); hall.show(S); go(hall, 3, see('one leaves'), every, step); S.players.push({ id: 'new', name: 'New', online: true, came: 0 }); hall.show(S); go(hall, 14, see('one arrives'), Math.min(every, 0.4), step); return hall;
 }

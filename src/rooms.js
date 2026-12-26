@@ -100,7 +100,7 @@ export class Room {
     const player = {
       id: `p${this.nextId++}`,
       token: bot ? null : randomBytes(18).toString('base64url'),
-      name, bot, stand: false, sockets: new Set(),
+      name, bot, stand: false, sockets: new Set(), at: Date.now(),
       face: [...Array(MAX_PLAYERS).keys()].find((f) => !this.players.some((p) => p.face === f)) ?? 0,
     };
     this.players.push(player);
@@ -349,6 +349,7 @@ export class Room {
       thorns: this.players.length >= MIN_PLAYERS ? thornCount(this.players.length) : null,
       players: this.players.map((p) => ({
         id: p.id, name: p.name, face: p.face, bot: p.bot, stand: p.stand, online: p.bot || p.sockets.size > 0,
+        came: Math.min(99_000, Date.now() - p.at), // how long ago they joined, in milliseconds: they walk in when they do
       })),
       names: this.game ? this.names : {},
       faces: this.game ? this.faces : {},

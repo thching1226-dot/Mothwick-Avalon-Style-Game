@@ -177,7 +177,8 @@ static Skin cuffRig(V p) { Skin s = armRig(p); float x = along(p, E, W); s.extra
 static Skin bodyRig(V p) {
   if (p.y < .845f && p.z > .06f) { // lap and shins: hips at (0, .745, .02), knees at (0, .715, .43)
     V b = unit(V{0, 1, 1}); float k = dot(V{0, p.y - .715f, p.z - .43f}, b); if (p.z > .30f && k > -.09f) return two(THIGH, THIGH, 0);
-    if (p.z > .24f && p.y < .66f) return two(THIGH, SHIN, step01(.66f, .56f, p.y)); return two(ROOT, THIGH, step01(.06f, .19f, p.z) * step01(.845f, .80f, p.y)); }
+    if (p.z > .10f && p.y < .66f) return two(THIGH, SHIN, step01(.66f, .56f, p.y)); // cloth below the thighs hangs from the knees
+    return two(ROOT, THIGH, step01(.06f, .19f, p.z) * step01(.845f, .80f, p.y)); }
   if (p.y < .70f || p.z > .20f) return two(ROOT, ROOT, 0);
   Skin s = p.y < .90f ? two(ROOT, SPINE, step01(.72f, .90f, p.y)) : p.y < 1.06f ? two(SPINE, CHEST, step01(.90f, 1.06f, p.y)) : two(CHEST, CHEST, 0);
   if (p.y > 1.10f && std::fabs(p.x) > .085f) { float t = step01(.085f, .20f, std::fabs(p.x)) * step01(1.10f, 1.20f, p.y) * .9f; s = two(CHEST, p.x > 0 ? CLAV : CLAV + 64, t); } // +64: the right side, sorted out by the baker

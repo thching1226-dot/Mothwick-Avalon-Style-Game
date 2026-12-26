@@ -17,6 +17,7 @@ const TYPES = {
   '.webp': 'image/webp',
   '.png': 'image/png',
   '.mp3': 'audio/mpeg',
+  '.mp4': 'video/mp4',
   '.json': 'application/json',
   '.woff2': 'font/woff2',
   '.bin': 'application/octet-stream',
@@ -38,7 +39,7 @@ async function serve(req, res, port) {
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
     'Content-Security-Policy':
-      "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'",
+      "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' ws: wss:; frame-ancestors 'none'",
   };
   let pathname;
   try {
@@ -71,11 +72,21 @@ async function serve(req, res, port) {
   try {
     const body = await readFile(file);
     const ext = path.extname(file);
-    res.writeHead(200, {
+    const about = {
       ...headers,
       'Content-Type': TYPES[ext] ?? 'application/octet-stream',
-      'Cache-Control': /woff2|webp|png|mp3|json|bin/.test(ext) ? 'public, max-age=86400' : 'no-cache',
-    });
+      'Cache-Control': /woff2|webp|png|mp3|mp4|json|bin/.test(ext) ? 'public, max-age=86400' : 'no-cache',
+      'Accept-Ranges': 'bytes',
+    };
+    // Some phones will only play a film if they can ask for it a piece at a time.
+    const part = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
+    if (part && (part[1] || part[2])) {
+      const from = part[1] ? Number(part[1]) : Math.max(0, body.length - Number(part[2])), to = Math.min(body.length - 1, part[1] && part[2] ? Number(part[2]) : body.length - 1);
+      if (from > to) return void res.writeHead(416, { ...headers, 'Content-Range': `bytes */${body.length}` }).end();
+      res.writeHead(206, { ...about, 'Content-Range': `bytes ${from}-${to}/${body.length}`, 'Content-Length': to - from + 1 });
+      return void res.end(req.method === 'HEAD' ? undefined : body.subarray(from, to + 1));
+    }
+    res.writeHead(200, { ...about, 'Content-Length': body.length });
     res.end(req.method === 'HEAD' ? undefined : body);
   } catch {
     res.writeHead(404, { ...headers, 'Content-Type': 'text/plain' }).end('Not found');
@@ -161,6 +172,7 @@ export function start({ port = 3000, timing = TIMING } = {}) {
             clearInterval(sweep);
             for (const ws of wss.clients) ws.terminate();
             server.close(done);
+            server.closeAllConnections?.();
           }),
       });
     });

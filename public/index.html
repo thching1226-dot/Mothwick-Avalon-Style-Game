@@ -10,13 +10,22 @@
   <link rel="apple-touch-icon" href="/art/icon-192.png">
   <link rel="manifest" href="/app.webmanifest">
   <link rel="preload" href="/fonts/grenze-gotisch.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="/art/rose.webp" as="image">
+  <link rel="preload" href="/art/gate-door.webp" as="image">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <div id="hall" hidden><div id="tags"></div></div>
-  <div id="wall" aria-hidden="true"><i></i><i></i><div><b></b><b></b><b></b><b></b><b></b></div></div>
-  <div id="veil" aria-hidden="true"></div>
+  <div id="veil" aria-hidden="true"><div id="show"></div></div>
+  <div id="gate" aria-hidden="true">
+    <div class="yard">
+      <div class="hinges"><div class="seam"></div><div class="door l"><i></i><b></b></div><div class="door r"><i></i><b></b></div></div>
+      <div class="front"></div>
+      <div class="glow l"></div><div class="glow r"></div>
+      <div class="fire l"><i></i></div><div class="fire r"><i></i></div>
+      <div class="shaft"></div>
+    </div>
+    <div class="blaze"></div>
+  </div>
   <div id="light" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
   <div id="app">
     <header id="bar"></header>

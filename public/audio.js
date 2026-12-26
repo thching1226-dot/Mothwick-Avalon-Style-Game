@@ -12,7 +12,7 @@ const LOOPS = { vespers: 160 / 3, shutters: 40, council: 480 / 11, ballot: 38.4,
 const PAD = 0.5;
 const SCORES = { glazierSafe: 'dawn', glazierFound: 'hammer', threeBroken: 'briars', noCandles: 'candles' };
 const KINDS = { tink: 6, smash: 4, break: 2, stone: 3, puff: 2, gust: 2, creak: 4 };
-const QUIET = { tap: 0.35, shutter: 0.55, shut: 0.55, yours: 0.7, seal: 0.55 }; // these belong to one phone, and stay on it
+const QUIET = { tap: 0.35, shutter: 0.55, shut: 0.55, yours: 0.7, seal: 0.55, gate: 0.8 }; // these belong to one phone, and stay on it
 const KEY = 'thornglass-sound';
 
 // Rounds off peaks that would otherwise crackle, like the moment the hammer lands.
@@ -24,6 +24,7 @@ export function limit(c, to) {
   return pre;
 }
 
+const RECORDED = { effects: 2 }; // go up by one when a sound file changes, so that no phone plays an old copy
 export class Sound {
   constructor() {
     try { this.prefs = JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { this.prefs = {}; }
@@ -87,14 +88,14 @@ export class Sound {
 
   async load(name) {
     if (!this.buffers.has(name)) {
-      this.buffers.set(name, fetch(`/sound/${name}.mp3`).then((r) => { if (!r.ok) throw new Error(name); return r.arrayBuffer(); }).then((a) => this.ctx.decodeAudioData(a)).catch((e) => { this.buffers.delete(name); throw e; }));
+      this.buffers.set(name, fetch(`/sound/${name}.mp3${RECORDED[name] ? `?${RECORDED[name]}` : ''}`).then((r) => { if (!r.ok) throw new Error(name); return r.arrayBuffer(); }).then((a) => this.ctx.decodeAudioData(a)).catch((e) => { this.buffers.delete(name); throw e; }));
       // decoded music is large, so keep only the last few pieces
       const held = [...this.buffers.keys()].filter((k) => k !== 'effects');
       if (held.length > 4) this.buffers.delete(held.find((k) => k !== name && k !== this.want));
     }
     return this.buffers.get(name);
   }
-  table() { return (this.sheet ??= Promise.all([this.load('effects'), fetch('/sound/effects.json').then((r) => r.json())]).then(([buffer, at]) => (this.set1 = { buffer, at })).catch(() => { this.sheet = null; })); }
+  table() { return (this.sheet ??= Promise.all([this.load('effects'), fetch(`/sound/effects.json?${RECORDED.effects}`).then((r) => r.json())]).then(([buffer, at]) => (this.set1 = { buffer, at })).catch(() => { this.sheet = null; })); }
 
   // Which piece belongs to this moment. Pieces share a key, so they can melt into each other.
   scene(name) {

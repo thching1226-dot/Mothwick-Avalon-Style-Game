@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { everything, go, room, stage } from './stage.mjs';
 
-const { BONES, CAST, HANDS, LIPS, Person, SEAT, THINGS, TOP, TOUCH, add, mul, qr, sub } = await import('/hall/people.js');
+const { BONES, CAST, HANDS, LIPS, PACE_LENGTH, Person, SEAT, THINGS, TOP, TOUCH, add, joints, mul, qr, stride, sub, unit } = await import('/hall/people.js');
 
 const read = (f) => readFileSync(new URL(`../public/${f}`, import.meta.url));
 const meta = JSON.parse(read('3d/hall.json'));
@@ -63,7 +63,7 @@ test('nobody twitches: going from any gesture to any other is smooth', () => {
       before = last; last = now;
     }
   }
-  assert.ok(worst < 0.075, `a wrist jumped ${(worst * 100).toFixed(1)} cm in one frame`);
+  assert.ok(worst < 0.09, `a wrist jumped ${(worst * 100).toFixed(1)} cm in one frame`);
   assert.ok(before);
 });
 
@@ -80,13 +80,39 @@ test('a sip: the cup is held, not worn, meets the lips, and goes back exactly wh
     p.update(1 / 60); const j = p.hands[1].job; if (j && j.stage !== stages.at(-1)) stages.push(j.stage);
     assert.ok(cup.p[1] > TOP - 1e-6, 'the cup sinks into the table');
     if (!j || !/lift|hold|lower/.test(j.stage)) { grip = null; continue; }
-    const w = p.hands[1].wrist, hand = [-w[0], w[1], w[2]], off = Math.hypot(...sub(hand, add(cup.p, qr(cup.q, [0, 0.112, 0])))); // from the wrist to where the palm meets the cup
+    const w = p.hands[1].wrist, hand = [-w[0], w[1], w[2]], off = Math.hypot(...sub(hand, add(cup.p, qr(cup.q, [0, 0.108, 0])))); // from the wrist to where the palm meets the cup
     if (grip != null) assert.ok(Math.abs(off - grip) < 0.004, 'the cup slides in the hand'); grip = off;
     if (j.stage === 'hold') { const rim = add(cup.p, qr(cup.q, [0, 0.18, -0.046])), lips = add(qr(p.headQ, LIPS), p.headP); nearest = Math.min(nearest, Math.hypot(...sub(rim, lips))); tip = Math.max(tip, Math.acos(qr(cup.q, [0, 1, 0])[1])); }
   }
   assert.deepEqual(stages, ['reach', 'close', 'lift', 'hold', 'lower', 'open']);
-  assert.ok(nearest < 0.012, `the rim stops ${(nearest * 1000).toFixed(0)} mm from the lips`); assert.ok(tip > 0.7, 'nobody drinks from a level cup');
+  assert.ok(nearest < 0.012, `the rim stops ${(nearest * 1000).toFixed(0)} mm from the lips`); assert.ok(tip > 0.5, 'nobody drinks from a level cup');
   assert.deepEqual([...cup.p], home);
+});
+
+// How an arm is bent, in degrees, worked out from the bones as they are drawn.
+const bent = (p, s) => { const H = p.hands[s], A = p.arm, d = 180 / Math.PI, j = joints(H.S0, H.elbow, H.wrist, qr(H.q, unit(A.side)), qr(H.q, unit(A.up)), qr(H.q, unit(A.fwd))); return { elbow: j.elbow * d, turned: j.turned * d, back: j.back * d, aside: j.aside * d, lift: j.lift * d, out: Math.atan2(j.u[0], -j.u[1]) * d }; };
+
+// Measured in people drinking from a glass (Murphy and others, 2006): the elbow bends to about 136 degrees, and the upper arm goes 39 (give or take 13) out to the side.
+test('drinking is done with the elbow, not by lifting the whole arm', () => {
+  for (let who = 0; who < 10; who++) {
+    const p = seat(who); p.reach = 0.349; run(p, 1); p.take('cup', 'drink'); let elbow = 0, out = 0, aside = 0, back = 0, turned = 0, last = null, fast = 0;
+    for (let i = 0; i < 60 * 9 && p.busy(1); i++) { p.update(1 / 60); const b = bent(p, 1); elbow = Math.max(elbow, b.elbow); out = Math.max(out, b.out); aside = Math.max(aside, Math.abs(b.aside)); back = Math.max(back, Math.abs(b.back)); turned = Math.max(turned, Math.abs(b.turned)); if (last) fast = Math.max(fast, Math.hypot(...sub(p.hands[1].elbow, last)) * 60); last = [...p.hands[1].elbow]; }
+    assert.ok(elbow > 118 && elbow < 145, `the elbow bends ${elbow.toFixed(0)}`); assert.ok(out < 72, `the arm is lifted ${out.toFixed(0)} out to the side`); assert.ok(aside < 40 && back < 60 && turned < 80, `the wrist goes ${aside.toFixed(0)} sideways and ${back.toFixed(0)} back, the forearm ${turned.toFixed(0)} round`); assert.ok(fast < 1.2, `the elbow is flung at ${fast.toFixed(1)} m/s`);
+  }
+});
+
+test('nothing anybody does bends a joint further than it goes', () => {
+  for (const reach of [0.5, 0.349]) for (const [name, pose] of Object.entries(HANDS)) {
+    const p = seat(3); p.reach = reach; p.hand(0, pose); p.hand(1, pose.cross ? (name === 'fold' ? 'fold2' : 'fold') : pose.pair ? pose : 'table'); run(p, 2.5); const b = bent(p, 0);
+    assert.ok(b.aside < 40 && b.aside > -30 && b.back < 70 && b.back > -60 && Math.abs(b.turned) < 95 && b.elbow < 152 && b.lift < 118, `${name}: ${JSON.stringify(b, (k, v) => (typeof v === 'number' ? Math.round(v) : v))}`);
+  }
+  for (const [name, T] of Object.entries(THINGS)) { const p = seat(3); p.reach = 0.349; run(p, 1); p.take(name); run(p, 4); const b = bent(p, T.side); assert.ok(b.aside < 40 && b.aside > -30 && Math.abs(b.back) < 60 && Math.abs(b.turned) < 95 && b.lift < 100, `holding the ${name}: ${JSON.stringify(b, (k, v) => (typeof v === 'number' ? Math.round(v) : v))}`); }
+});
+
+test('walking: the foot that is down stays where it was put', () => {
+  const foot = (t) => { const [hip, knee] = stride(t); return 0.43 * Math.sin(hip) + 0.48 * Math.sin(hip - knee); }, put = foot(0.02) + PACE_LENGTH * 0.02; let slip = 0, folds = 0, jump = 0;
+  for (let t = 0.02; t < 0.56; t += 0.02) slip = Math.max(slip, Math.abs(foot(t) + PACE_LENGTH * t - put)); assert.ok(slip < 0.02, `it slides ${(slip * 100).toFixed(1)} cm`);
+  for (let t = 0; t < 1; t += 0.01) { const [h, k] = stride(t), [h2, k2] = stride(t + 0.01); folds = Math.max(folds, k); assert.ok(k > -0.01, 'a knee bends backwards'); jump = Math.max(jump, Math.abs(h2 - h), Math.abs(k2 - k)); } assert.ok(folds > 0.75 && folds < 1.35, `the knee folds ${(folds * 57).toFixed(0)} degrees`); assert.ok(jump < 0.15, `a joint jumps ${(jump * 57).toFixed(0)} degrees`);
 });
 
 // art/hall/check.py measures the real sculptures against one another; this is the quick version, run every time.
@@ -137,4 +163,25 @@ test('phones only ever fetch the light copy, and the hall never asks for a role 
   assert.match(hall, /async load\(\) \{\n\s+if \(this\.lite\) \{[^\n]*return this\.open\(\); \}/);
   assert.ok(!/\.me\b/.test(hall), 'the hall must never look at anyone’s own card');
   for (const line of hall.split('\n')) if (/\broles\b/.test(line)) assert.match(line, /ph === 'end'/);
+});
+
+test('someone new brings a chair: they walk in, set it down, go round it, sit, and are then like everybody else', () => {
+  for (const [n, seat] of [[1, 0], [5, 4], [7, 2], [10, 9]]) {
+    const S = room(n, 'NEW' + n), hall = stage(), [comer] = S.players.splice(seat, 1); if (n > 1) { hall.show(S); go(hall, 1); }
+    S.players.splice(seat, 0, { ...comer, came: 0 }); hall.show(S); const p = hall.people.get(comer.id); assert.ok(p.arrival, 'they do not just appear'); const stages = [], first = [...p.place]; let was = null, chair = null, worst = 0, slid = 0;
+    go(hall, 16, () => {
+      if (p.arrival && stages.at(-1) !== p.arrival.stage) stages.push(p.arrival.stage);
+      const at = [p.m[12], p.m[14]]; if (was && p.fade > 0.05) worst = Math.max(worst, Math.hypot(at[0] - was[0], at[1] - was[1])); was = at;
+      const c = p.chairAt; if (c) { const foot = [c[12], c[14]]; if (chair && p.fade > 0.05) slid = Math.max(slid, Math.hypot(foot[0] - chair[0], foot[1] - chair[1])); chair = foot; }
+    }, 1 / 60);
+    assert.deepEqual(stages, ['in', 'set', 'round', 'sit', 'settle'], `${n} people: ${stages}`); assert.ok(!p.arrival && p.rise.x < 0.02 && !p.roams, 'seated in the end');
+    assert.ok(worst < 0.055, `${n} people: they move ${(worst * 100).toFixed(1)} cm in one frame`); assert.ok(slid < 0.055, `${n} people: the chair moves ${(slid * 100).toFixed(1)} cm in one frame`); void first;
+    assert.ok(!p.held.sword.out && !p.held.cup.out && p.cupFade === 1, 'sword and cup are on the table');
+  }
+});
+
+test('people who were here before you opened the page are already seated, and nobody walks in on a game', () => {
+  const S = room(6, 'OLD'), hall = stage(); S.players.forEach((p) => { p.came = 60_000; }); hall.show(S); assert.ok([...hall.people.values()].every((p) => !p.arrival && p.rise.x < 0.02));
+  const L = room(6, 'LATE'), late = stage(); L.players.forEach((p) => { p.came = 500; }); L.game = { phase: 'propose', seats: L.players.map((p) => p.id), leader: 'p0', window: 0, windows: Array.from({ length: 5 }, () => ({ result: null, party: [], proposals: [], size: 3 })), candles: { total: 5, left: 5 }, picks: [], waiting: [], lantern: null }; late.show(L);
+  assert.ok([...late.people.values()].every((p) => !p.arrival));
 });

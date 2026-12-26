@@ -109,9 +109,26 @@ def build():
     x = Mix(3.6, .1); q = creak(.34, 97, (34, 70), (720, 1240, 2100, 3300)); x.add(q, 0, .30, -.2, 0); x.add(rock(610, 12, .25), .30, .16, .1, 0); x.add(puff(.5, 14), .42, .32, 0, 0)
     for i, n in enumerate(('D4', 'A4', 'E5', 'A5')): x.add(glass(m(n), 1.7, .35, 1.3), .5 + i * .13, .32, -.4 + .26 * i, 0)
     s['lantern'] = x.dry[:, :x.n]
+    # a cloud of bats: leather wings beating nine or ten times a second, and voices at the very top of what people can hear
+    g = np.random.default_rng(71); n = int(3.6 * SR); L, R = np.zeros(n), np.zeros(n); t = np.arange(n) / SR
+    for b in range(11):
+        at, dur, rate, pan = .05 + .19 * b + g.uniform(0, .1), g.uniform(.9, 1.5), g.uniform(8.5, 11), g.uniform(-.9, .9); near = np.exp(-((t - at - dur / 2) / (dur * .30)) ** 2); beat = np.clip(np.sin(2 * np.pi * rate * (t - at)), 0, 1) ** 3
+        y = band(g.normal(0, 1, n), 180, 1500) * beat * near * g.uniform(.6, 1.1)
+        for _ in range(g.integers(3, 7)):
+            c = at + g.uniform(.1, dur); k = int(c * SR); w = int(g.uniform(.018, .045) * SR)
+            if k + w > n: continue
+            q = np.arange(w) / w; f = g.uniform(6200, 9800) * (1 - .32 * q); y[k:k + w] += np.sin(2 * np.pi * np.cumsum(f) / SR) * np.sin(np.pi * q) ** .7 * g.uniform(.10, .30)
+        pp = (pan + 1) * np.pi / 4; L += y * np.cos(pp); R += y * np.sin(pp)
+    s['bats'] = np.stack([L, R])
+    # a heavy chair pushed over flagstones on two of its legs
+    d = 1.25; q = creak(d, 77, (46, 92), (190, 420, 870, 1700)); e = np.sin(np.pi * np.linspace(0, 1, len(q))) ** .5; r = band(np.random.default_rng(78).normal(0, 1, len(q)), 500, 3800) * (.5 + .5 * np.abs(band(np.random.default_rng(79).normal(0, 1, len(q)), 4, 22) * 3)); s['scrape'] = q * .7 * e + r * .35 * e
+    # the castle gate: the bar comes up, the hinges take the weight, and tons of oak swing back against the wall
+    d = 3.4; n = int(d * SR); y = np.zeros(n); a = iron(.7) * .35; y[:len(a)] += a; a = rock(88, 14, .4) * .8; k = int(.16 * SR); y[k:k + len(a)] += a
+    for at, dur, f, body, v in ((.34, 1.9, (7, 19), (92, 168, 300, 540), 1.), (.62, 1.5, (12, 30), (140, 262, 470, 900), .55)): a = creak(dur, int(200 * dur), f, body) * v; k = int(at * SR); a = a / max(1e-9, np.abs(a).max()) * v; y[k:k + len(a)] += a[:n - k]
+    t = np.arange(n) / SR; y += band(np.random.default_rng(80).normal(0, 1, n), 28, 95) * 3.2 * np.clip((t - .3) / .5, 0, 1) * np.clip((2.5 - t) / .5, 0, 1); a = rock(58, 15, .6) * 1.3; k = int(2.28 * SR); y[k:k + len(a)] += a; s['gate'] = y
     return s
 
-LEVEL = dict(lantern=.55, tink=.55, smash=.6, stone=.75, puff=.5, gust=.45, creak=.5, tap=.4, seal=.6, shutter=.5, shut=.55, toll=.55, deal=.5, send=.5, back=.6, held=.62, lost=.72, yours=.42, steps=.5, whoosh=.7, hammer=.85)
+LEVEL = dict(bats=.5, scrape=.34, gate=.7, lantern=.55, tink=.55, smash=.6, stone=.75, puff=.5, gust=.45, creak=.5, tap=.4, seal=.6, shutter=.5, shut=.55, toll=.55, deal=.5, send=.5, back=.6, held=.62, lost=.72, yours=.42, steps=.5, whoosh=.7, hammer=.85)
 if __name__ == '__main__':
     out, table, at = [], {}, .25
     out.append(np.zeros((2, int(.25 * SR))))

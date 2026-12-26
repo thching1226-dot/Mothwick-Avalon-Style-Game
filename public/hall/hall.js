@@ -8,6 +8,8 @@
 import { mat } from '/gl.js';
 import { Flame, fracture, seeded } from '/physics.js';
 import { BONES, CAST, HANDS, Muscle, Person, SEAT, THINGS, TOP, TORCHES, add, clamp, cross, dice, dot, ease, mul, qm, qr, say, sub, turn, unit } from '/hall/people.js';
+import { Arrival } from '/hall/arrive.js';
+import { batParts, batPose } from '/bats.js';
 
 const STEP = (2 * Math.PI) / 13;
 const mix = (a, b, t) => a + (b - a) * t, rnd = (a, b) => a + Math.random() * (b - a);
@@ -21,12 +23,12 @@ const posed = (p, o) => at(p.world(o.p), p.dir(qr(o.q, [1, 0, 0])), p.dir(qr(o.q
 const ring = (a, r, y = 0, dx = 0, dz = 0, s = 1) => { const sn = Math.sin(a), c = Math.cos(a); return at([sn * r + c * dx - sn * dz, y, -c * r + sn * dx + c * dz], [c, 0, sn], [0, 1, 0], [-sn, 0, c], s); };
 const spun = (m, axis, a) => { const c = Math.cos(a), s = Math.sin(a), r = axis === 'z' ? [c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] : axis === 'x' ? [1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1] : [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1]; return mat.mul(m, new Float32Array(r)); };
 const pal = (over = {}) => new Float32Array([0.5, 0.3, 0.2, ...(over.a ?? [0.1, 0.1, 0.1]), ...(over.b ?? [0.1, 0.1, 0.1]), 0.1, 0.1, 0.1, ...(over.metal ?? [0.66, 0.43, 0.15]), ...(over.leather ?? [0.10, 0.045, 0.022]), ...(over.cushion ?? [0.16, 0.012, 0.022]), ...(over.fur ?? [0.62, 0.52, 0.34])]);
-const PLAIN = pal(), DEER = pal({ fur: [0.20, 0.13, 0.08] }), PLUME = pal({ fur: [0.42, 0.02, 0.025] });
+const PLAIN = pal(), DEER = pal({ fur: [0.20, 0.13, 0.08] }), PLUME = pal({ fur: [0.42, 0.02, 0.025] }), BAT = pal({ leather: [0.105, 0.052, 0.040] });
 
 export class Hall {
   constructor(host, { sound = null, lite = false } = {}) {
     this.host = host; this.sound = sound; this.lite = lite; this.canvas = document.createElement('canvas'); this.canvas.setAttribute('aria-hidden', 'true'); host.prepend(this.canvas);
-    this.people = new Map(); this.time = 0; this.cues = []; this.rng = seeded(7); this.tags = new Map(); this.puffs = []; this.talks = []; this.wind = 0; this.gusts = []; this.free = [];
+    this.people = new Map(); this.time = 0; this.cues = []; this.rng = seeded(7); this.tags = new Map(); this.puffs = []; this.talks = []; this.wind = 0; this.gusts = []; this.free = []; this.bats = [];
     this.see = { yaw: new Muscle(0, 1.7, 1), pitch: new Muscle(0.05, 1.7, 1), zoom: new Muscle(1, 1.6, 1), x: new Muscle(0, 1.5, 1), y: new Muscle(1.72, 1.5, 1), z: new Muscle(2.5, 1.5, 1), sx: new Muscle(0, 2.6, 1), sy: new Muscle(0, 2.6, 1) };
     this.dim = new Muscle(1, 1.6, 1); this.red = new Muscle(0, 1.2, 1); this.moonUp = new Muscle(0, 1.6, 1); this.moonWin = 0; this.pace = { sum: 0, n: 0 };
   }
@@ -45,10 +47,11 @@ export class Hall {
     const { Gfx } = await import('/hall/gfx.js');
     // the list is always asked for afresh, and names the sculptures it goes with, so an update can't mix old with new
     const meta = await fetch('/3d/hall.json', { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error('hall.json'); return r.json(); });
+    const small = fetch('/3d/hall-lite.json', { cache: 'no-cache' }).then((r) => r.json()).then(async (m) => [await file(`/3d/hall-lite.bin?${m.made}`).then((r) => r.arrayBuffer()), m]).catch(() => null);
     const [buffer, ...rest] = await Promise.all([file(`/3d/hall.bin?${meta.made}`).then((r) => r.arrayBuffer()), ...['wall', 'wall-n', 'floor', 'floor-n'].map((n) => picture(`/3d/${n}.webp`)), ...[1, 2, 3, 4, 5].map((i) => picture(`/3d/window-${i}-glass.webp`)), ...[1, 2, 3, 4, 5].map((i) => picture(`/3d/window-${i}-lead.webp`)), ...[1, 2, 3, 4, 5].map((i) => file(`/3d/window-${i}.json`).then((r) => r.json()))]);
     if (this.stopped) return;
     const g = (this.gfx = new Gfx(this.canvas)); g.onLost = () => this.fail(new Error('the graphics chip was taken away')); this.meta = meta; await g.build();
-    g.load(buffer, meta); this.tex = { wallC: g.image(rest[0], true), wallN: g.image(rest[1], true), floorC: g.image(rest[2], true), floorN: g.image(rest[3], true) };
+    g.load(buffer, meta); { const l = await small; if (this.stopped) return; if (l) g.load(...l, true); } this.tex = { wallC: g.image(rest[0], true), wallN: g.image(rest[1], true), floorC: g.image(rest[2], true), floorN: g.image(rest[3], true) };
     this.glass = rest.slice(4, 9).map(canvasOf); g.glass(this.glass, rest.slice(9, 14).map(canvasOf)); this.panes = rest.slice(14, 19);
     this.furnish(); this.open();
   }
@@ -58,10 +61,10 @@ export class Hall {
   // ---------------------------------------------------------------- the room
   furnish() {
     const R = this.meta.R, out = [], [hw, hh, cy] = this.meta.window, put = (mesh, m, more = {}) => out.push({ mesh, m, pal: PLAIN, ...more });
-    this.winBox = new Float32Array([hw, hh, cy, R]); this.winA = new Float32Array(10); this.windows = []; this.briars = []; this.wins = [];
+    this.winBox = new Float32Array([hw, hh, cy, R]); this.winA = new Float32Array(10); this.rays = new Float32Array(20); this.windows = []; this.briars = []; this.wins = [];
     for (let k = 0; k < 13; k++) {
       const j = k > 6 ? k - 13 : k, a = j * STEP, win = Math.abs(j) <= 2, c = (j + 0.5) * STEP; put(win ? 'bayWindow' : 'bayBlind', ring(a, R), { emblem: k * 0.37 }); put('web', ring(a, 0), { emblem: k * 0.21 }); put('rib', ring(c, 0)); put('column', ring(c, R / Math.cos(Math.PI / 13) - 0.03));
-      if (win) { const i = j + 2; this.winA[i * 2] = Math.sin(a); this.winA[i * 2 + 1] = Math.cos(a); const m = ring(a, R); this.windows[i] = { i, m, state: new Float32Array(4) }; this.wins[i] = { a, m, warm: 0, flash: 0, broken: 0, grow: 0, centre: [Math.sin(a) * R, cy, -Math.cos(a) * R] }; this.briars[i] = { mesh: 'briar', m, pal: PLAIN, grow: 0, glow: 0.05 }; }
+      if (win) { const i = j + 2; this.winA[i * 2] = Math.sin(a); this.winA[i * 2 + 1] = Math.cos(a); this.rays.set(unit([Math.sin(a), 0.92, -Math.cos(a)]), i * 4); const m = ring(a, R); this.windows[i] = { i, m, state: new Float32Array(4) }; this.wins[i] = { a, m, warm: 0, flash: 0, broken: 0, grow: 0, centre: [Math.sin(a) * R, cy, -Math.cos(a) * R] }; this.briars[i] = { mesh: 'briar', m, pal: PLAIN, grow: 0, glow: 0.05 }; }
     }
     put('boss', ring(0, 0)); put('floor', ring(0, 0)); put('table', ring(0, 0)); put('tray', ring(0, 0, TOP)); this.casters0 = [{ mesh: 'table', m: ring(0, 0) }];
     // arms and trophies, one group to a pier
@@ -111,7 +114,7 @@ export class Hall {
     const used = new Set(); for (const [id, p] of this.people) if (ids.includes(id)) used.add(p.cast); else if (!p.leaving) { p.leaving = true; }
     ids.forEach((id, i) => {
       let p = this.people.get(id); const a = (i - (n - 1) / 2) * gap;
-      if (!p) { const row = [...Array(11).keys()].find((r) => ![...this.people.values()].some((q) => q.row === r)) ?? 0; const face = S.faces?.[id] ?? S.players.find((q) => q.id === id)?.face, cast = face != null && !used.has(face) ? face : [...Array(10).keys()].find((c) => !used.has(c)) ?? i % 10; p = new Person(this.meta.arm, row, this.gfx.bones, cast); p.cast = cast; used.add(p.cast); p.c = CAST[p.cast]; p.extra = p.c.extra; p.cuff = p.c.cuff; p.fade = first ? 1 : 0; p.id = id; p.angleTo = p.angleNow = a; p.sit(a, SEAT); this.people.set(id, p); if (!first) { p.rise.x = 1; p.lean.x = 0; this.play('creak', { gain: 0.3, pan: Math.sin(a) }); } }
+      if (!p) { const row = [...Array(11).keys()].find((r) => ![...this.people.values()].some((q) => q.row === r)) ?? 0; const face = S.faces?.[id] ?? S.players.find((q) => q.id === id)?.face, cast = face != null && !used.has(face) ? face : [...Array(10).keys()].find((c) => !used.has(c)) ?? i % 10; p = new Person(this.meta.arm, row, this.gfx.bones, cast); p.cast = cast; used.add(p.cast); p.c = CAST[p.cast]; p.extra = p.c.extra; p.cuff = p.c.cuff; p.fade = 1; p.id = id; p.angleTo = p.angleNow = a; p.sit(a, SEAT); this.people.set(id, p); const came = (S.players.find((q) => q.id === id)?.came ?? (first ? 1e9 : 0)) / 1000; if (!g && came < 11) this.arrive(p, came); }
       p.leaving = false; p.angleTo = a; p.order = i; p.reach = Math.max(gap, 0.35);
     });
     const key = !g ? 'lobby' : `${g.phase}:${g.window}:${g.windows[g.window].proposals.length}`, was = this.key; this.key = key; this.g = g; if (key !== was) { this.phase0 = this.time - Math.min(opts.elapsed ?? 0, first ? 1e6 : 3); this.plan = null; for (const p of this.people.values()) p.plan = null; }
@@ -123,11 +126,16 @@ export class Hall {
     if (g.phase === 'propose') { const before = this.picks ?? []; for (const id of g.picks) if (!before.includes(id)) this.chosen(id); this.picks = [...g.picks]; } else if (g.phase !== 'vote') this.picks = [];
     this.settle(ids);
   }
+  // They come in at the end of the table where the empty place is, one after another. came: seconds since they joined.
+  arrive(p, came) {
+    const busy = [...this.people.values()].map((q) => q.arrival).filter(Boolean), last = Math.max(-9, ...busy.map((a) => a.t)), wait = Math.max(0, busy.length ? 1.5 - last : 0), pan = Math.sin(p.angleTo) * 0.6;
+    p.arrival = new Arrival(p, { side: p.angleTo < -0.01 ? -1 : 1, wait: Math.max(0, wait - came), play: (n, o) => this.play(n, { pan, ...o }) }); for (let t = 0; t < came - 0.2; t += 1 / 20) { p.arrival.step(1 / 20); p.arrival.direct(); p.update(1 / 20); }
+  }
   // Clear the table for another room.
-  reset() { this.people.clear(); this.key = this.S = this.g = null; this.framed = false; this.talks = []; this.plan = null; this.focus = null; this.shards = null; this.moonFor = null; }
+  reset() { this.people.clear(); this.bats = []; this.key = this.S = this.g = null; this.framed = false; this.talks = []; this.plan = null; this.focus = null; this.shards = null; this.moonFor = null; }
   clean(sudden) {
     if (this.wins.some((w) => w.broken)) { this.glass.forEach((c, i) => { if (this.wins[i].broken) this.gfx.reglass(i, c); }); }
-    for (const w of this.wins) { w.warm = w.warmTo = w.flash = w.broken = w.grow = 0; } this.shards = null; this.candles.forEach((c) => this.light(c, sudden)); this.cues = []; this.picks = []; this.dim.to = 1; this.red.to = 0;
+    for (const w of this.wins) { w.warm = w.warmTo = w.flash = w.broken = w.grow = 0; } this.shards = null; this.bats = []; this.puffs = this.puffs.filter((p) => !p.fog); for (const p of this.people.values()) p.fright = null; this.candles.forEach((c) => this.light(c, sudden)); this.cues = []; this.picks = []; this.dim.to = 1; this.red.to = 0;
   }
   stage(name) { this.phase = name; }
   since() { return this.time - (this.phase0 ?? 0); }
@@ -160,7 +168,7 @@ export class Hall {
     if (first) { if (held) this.wins[i].warmTo = 1; else this.smash(i, true); return this.tell(); }
     for (const q of this.people.values()) q.watch = [...this.wins[i].centre.slice(0, 1), 3.0, this.wins[i].centre[2]];
     if (held) { this.later(1.9, () => { this.wins[i].warmTo = 1; this.wins[i].flash = 1; this.play('held', { gain: 0.8 }); this.glad = this.time + 0.5; }); this.later(2.6, () => this.tell()); }
-    else { this.later(1.75, () => { this.smash(i); this.startle = this.time; this.gust(0.75); }); this.later(2.6, () => this.tell()); }
+    else { this.later(1.75, () => { this.smash(i); this.startle = this.time; this.gust(0.75); }); this.later(2.05, () => { this.flock(i, 13); this.play('bats', { gain: 0.8, pan: Math.sin(this.wins[i].a) * 0.5 }); }); this.later(2.6, () => this.tell()); this.later(3.5, () => { this.focus = { window: i, share: 0.40, zoom: 0.98 }; this.dim.to = 0.6; }); this.later(3.3, () => { this.gust(0.6); this.play('gust', { gain: 0.4 }); }); }
     this.later(7.2, () => { this.focus = null; this.dim.to = 0.8; for (const q of this.people.values()) q.watch = null; });
   }
   tell() { const f = this.onTell; f?.(this.key); }
@@ -187,6 +195,27 @@ export class Hall {
     this.gfx.shards(new Float32Array(verts), new Uint16Array(index)); this.shards = { bodies, m: q.m, a: q.a, t: 0, data: new Float32Array(256 * 8 * 4), pan: Math.sin(q.a) }; this.play('break', { gain: 1, pan: this.shards.pan * 0.6 }); this.play('lost', { gain: 0.7, after: 0.45 });
     for (let k = 0; k < 12; k++) { const l = [hit[0] + rnd(-0.4, 0.4), hit[1] + rnd(-0.7, 0.7), 0]; this.puffs.push({ p: this.toWorld(q, l), v: mul([-Math.sin(q.a), 0.1, Math.cos(q.a)], rnd(0.3, 1.1)), age: 0, life: rnd(1.4, 3), size: 0.05, k: Math.random() * 9, a: 0.10 }); }
   }
+  // What was sheltering under the eaves comes in through window i, round over the table and off into the dark of the vault.
+  // Everyone it comes near gets a fright, each in their own way. The same bats fly on every screen.
+  flock(i, n) {
+    const w = this.wins[i], r = dice(`${this.S.code}${this.key}bats${this.flown = (this.flown ?? 0) + 1}`), f = [-Math.sin(w.a), 0, Math.cos(w.a)], l = [f[2], 0, -f[0]], c = w.centre, on = (fw, side, y) => [c[0] + f[0] * fw + l[0] * side, y, c[2] + f[2] * fw + l[2] * side], few = n < 6;
+    for (let k = 0; k < n; k++) {
+      const a = r() * 6.28, spin = r() < 0.5 ? 1 : -1, wide = 0.7 + r() * 1.3, y = 2.2 + r() * 0.75, round = (q, m = 1, up = 0) => [Math.sin(a + spin * q) * wide * m, y + up, -Math.cos(a + spin * q) * wide * m + 0.2], close = !few && k % 4 === 1;
+      const path = [on(-1.6, (r() - 0.5) * 0.5, 2.4 + r()), on(0.1, (r() - 0.5) * 0.5, 3.0 + r() * 0.6), on(2.1, (r() - 0.5) * 1.6, 2.5 + r() * 0.8), round(0), round(1.3, 1.1, 0.1), ...(few ? [] : [round(2.7, 1.2, 0.25 * r())]), ...(close ? [[(r() - 0.5) * 0.9, 2.02 + r() * 0.25, 1.9], [(r() - 0.5) * 1.6, 2.5, 4.2], [0, 3.4, 6]] : [[Math.sin(a) * 3, 4.3 + r() * 0.7, -Math.cos(a) * 3], [Math.sin(a) * 4, 5.8, -Math.cos(a) * 4]])];
+      let long = 0; for (let q = 1; q < path.length; q++) long += Math.hypot(...sub(path[q], path[q - 1])); this.bats.push({ from: this.time + (few ? r() * 0.8 : k * 0.13 + r() * 0.12), takes: long / (5.0 + r() * 1.2), beat: 8.5 + r() * 2.5, phase: r() * 6, size: 1.05 + r() * 0.4, path });
+    }
+    for (const p of this.order ?? []) { if (p.arrival) continue; const at = p.world([0, 1.7, 0]); let near = 9, when = 0; for (const b of this.bats) for (let q = 0; q < b.takes; q += 0.12) { const d = Math.hypot(...sub(batPose(b, b.from + q).p, at)); if (d < near) { near = d; when = b.from + q; } } const k = dice(`${this.key}${p.id}${this.flown}`)(); if (!few || near < 1.15) p.fright = { from: few ? when - 0.45 : this.time + 0.15 + k * 0.5, until: few ? when + 0.75 : this.time + 3.3 + k * 1.2, kind: Math.floor(k * 3), side: k * 7 % 1 < 0.5 ? 0 : 1 }; }
+  }
+  nearestBat(at) { let best = null, near = 1e9; for (const b of this.bats) { if (this.time < b.from || this.time > b.from + b.takes) continue; const p = batPose(b, this.time).p, d = Math.hypot(...sub(p, at)); if (d < near) { near = d; best = p; } } return best; }
+  // A broken window lets the night in for the rest of the game: cold air that pours over the sill and spreads across the floor,
+  // a draught that never quite stops, now and then a gust, and sometimes another bat or two.
+  nightAir(h) {
+    const open = this.wins.filter((w) => w.broken); this.bats = this.bats.filter((b) => this.time < b.from + b.takes); if (!open.length) return 0;
+    for (const w of open) { w.fog = (w.fog ?? 0) + h * (this.startle && this.time - this.startle < 4 ? 9 : this.lite ? 2.6 : 4.2); while (w.fog > 1) { w.fog--; const f = [-Math.sin(w.a), 0, Math.cos(w.a)], side = rnd(-0.38, 0.38), hot = this.startle && this.time - this.startle < 4 ? 1.5 : 1; this.puffs.push({ fog: true, p: [w.centre[0] + f[0] * 0.05 + f[2] * side, rnd(2.5, 3.6), w.centre[2] + f[2] * 0.05 - f[0] * side], v: [f[0] * rnd(0.7, 1.3) * hot, rnd(-0.2, 0.1), f[2] * rnd(0.7, 1.3) * hot], out: f, age: 0, life: rnd(6, 10), size: rnd(0.16, 0.28), k: Math.random() * 9, a: rnd(0.34, 0.55), over: Math.random() < 0.38 }); } }
+    const T = this.since(); if (this.airFor !== this.key) { this.airFor = this.key; const r = dice(`${this.S.code}${this.key}air`); this.next = { r, at: (this.phase === 'nightResult' ? 11 : 3) + r() * 7 }; while (this.next.at < T) this.next.at += 9 + r() * 8; }
+    if (T > this.next.at) { const r = this.next.r; this.next.at += 9 + r() * 8; this.gust(0.30 + 0.12 * open.length); this.play('gust', { gain: 0.2 }); if (r() < 0.45 && !/night|voteResult/.test(this.phase)) { const i = this.wins.indexOf(open[Math.floor(r() * open.length)]); this.flock(i, 1 + Math.floor(r() * 3)); this.play('bats', { gain: 0.2, pan: Math.sin(this.wins[i].a) * 0.5 }); } }
+    return open.length * (0.06 * Math.sin(this.time * 0.9 + 2) + 0.05 * Math.sin(this.time * 2.3) + 0.05);
+  }
   toWorld(q, l) { const m = q.m; return [m[0] * l[0] + m[8] * l[2] + m[12], l[1], m[2] * l[0] + m[10] * l[2] + m[14]]; }
   // Every piece falls, tumbles, bounces and comes to rest on its own.
   fall(h) {
@@ -210,7 +239,7 @@ export class Hall {
   // Who talks to whom, and with what gestures. Written from the room's code and this moment of the
   // game, so the big screen and every phone play out the same conversation at the same time.
   chatter() {
-    const ph = this.phase, all = this.order.filter((p) => !p.leaving), g = this.g, T = this.since(), late = ph === 'voteResult' ? 5 : ph === 'nightResult' ? 7.6 : 0;
+    const ph = this.phase, all = this.order.filter((p) => !p.leaving && !p.arrival), g = this.g, T = this.since(), late = ph === 'voteResult' ? 5 : ph === 'nightResult' ? 7.6 : 0;
     const more = all.length > 6 ? 1 : 0, lanes = { lobby: 2 + more, propose: 2 + more, lantern: 2, lit: 1, end: 3 + more, strike: 1 + more, voteResult: 2 + more, nightResult: 2 }[ph] ?? 0;
     if (!this.plan || this.plan.n !== all.length) { for (const k of this.talks) k.p.hush(); const r = dice(`${this.S.code}${this.key}${all.length}`); this.talks = []; this.plan = { n: all.length, r, lanes: Array.from({ length: lanes }, (_, i) => ({ free: late + 0.25 + i * 0.8 + r() * 0.8 })) }; }
     this.talks = this.talks.filter((k) => { const on = T < k.until && !k.p.leaving; if (!on && k.p.talk === k) { k.p.talk = null; k.p.hush(); if (k.laugh) for (const q of [k.p, k.to]) q.laughs = this.time + 1.1; } return on; });
@@ -238,8 +267,16 @@ export class Hall {
     const strikes = ph === 'strike' && waits; if (strikes) { if (!p.busy(0)) p.take('hammer'); } else p.drop('hammer', 1.4);
     const reads = ph === 'reveal' && waits; if (reads) { p.drop('cup', 1.8); if (!p.busy(1) && this.since() > 0.5 + p.order * 0.12) p.take('card'); } else p.drop('card', 1.25);
     if (sipping && /vote|night|strike|lantern/.test(ph)) p.drop('cup', 1.8);
+    const F = p.fright; if (F && t > F.until + 1.6) p.fright = null; if (F && t > F.from && t < F.until && !p.arrival) { // bats
+      p.mood = 'shock'; p.drop('cup', 2); p.drop('card', 2); const free = (s) => !p.busy(s), a = F.side, b = 1 - a, beat = Math.sin((t - F.from) * 8.5 + p.seed);
+      if (guard) { p.rise.to = /^night/.test(ph) ? 1 : 0; if (free(1)) p.hand(1, 'shield', 14); p.leanTo = 0.16; p.bow = 0.12; p.twistTo = 0.12; return; }
+      if (F.kind === 0) { for (const s of [0, 1]) if (free(s)) p.hand(s, 'cover', 11); p.leanTo = 0.36; p.bow = 0.34; p.shrugTo = 0.9; } // down, with both hands over the head
+      else if (F.kind === 1) { if (free(a)) p.hand(a, 'shield', 13); if (free(b)) p.hand(b, 'cover', 10); p.leanTo = 0.20; p.twistTo = a ? 0.16 : -0.16; p.tiltTo = a ? -0.08 : 0.08; p.gape = 0.45; } // turned away behind an arm
+      else { if (free(a)) p.hand(a, beat > 0 ? 'swat' : 'swat2', 13); if (free(b)) p.hand(b, 'fist', 10); p.leanTo = -0.05; p.gape = 0.6; p.twistTo = 0.06 * beat; } // batting them off
+      return; }
+    if (F && t >= F.until && !guard && !on && !/^vote/.test(ph)) { p.mood = 'worried'; if (!p.busy(1)) p.hand(1, 'heart', 6); if (!p.busy(0)) p.hand(0, 'table', 6); p.leanTo = 0.04; return; } // getting their breath back
     if (g && p.stun > t) { p.hand(1, 'shield', 15); if (!guard) p.hand(0, 'shield', 15); p.leanTo = -0.06; p.mood = 'shock'; p.gape = 0.5; return; }
-    if (ph === 'reveal') { if (reads) { p.hand(0, 'table', 7); p.bow = p.has('card') ? 0.2 : 0; p.mood = 'think'; p.leanTo = 0.1; } else this.idle(p, 'calm'); return; }
+    if (ph === 'reveal') { if (reads) { p.hand(0, p.busy(1) ? 'hide' : 'table', 7); p.bow = p.has('card') ? 0.24 : 0; p.mood = 'think'; p.leanTo = 0.1; } else this.idle(p, 'calm'); return; }
     if (ph === 'vote') { p.mood = waits ? 'think' : 'calm'; if (waits) { const k = Math.floor(p.seed) % 3; p.hand(0, k ? 'table' : 'chin', 6); p.hand(1, k ? 'chin' : 'table2', 6); p.leanTo = 0.12; p.rollTo = 0.07 * (k - 1); } else { p.hand(1, 'fist', 11); p.hand(0, 'table', 8); } return; }
     if (ph === 'voteResult') {
       const v = this.votes?.[id], up = this.shown?.has(id), after = this.sigh ?? 0, past = after > p.phaseAt && t > after + p.order * 0.05;
@@ -250,7 +287,7 @@ export class Hall {
       if (guard) { p.rise.to = 1; p.hand(1, 'heart', 6); p.leanTo = 0.05; if (ph === 'night') p.bow = waits ? 0.22 : 0.05; p.mood = told ? 'glad' : broke ? 'sad' : 'worried'; } else { const k = Math.floor(p.seed * 3) % 4; if (told) this.idle(p, 'glad'); else { p.both(['clasp', 'pray', 'table', 'fold'][k], ['clasp', 'pray', 'cheek', 'fold2'][k], 5); p.leanTo = 0.05; p.mood = broke ? 'sad' : 'wary'; } } return; }
     if (ph === 'lantern' || ph === 'lit') {
       const last = g.lantern.lights.at(-1); if (carries) {
-        const j = p.hands[1].job; p.hand(0, ph === 'lit' ? 'table' : 'cheek', 6); p.mood = 'think'; if (ph === 'lit' && j?.name === 'lantern') { const q = this.who(last.on); if (q) { const d = p.local(q.world([0, 1.3, 0.1])), a = clamp(Math.atan2(d[0], Math.max(d[2], 0.05)), -0.8, 0.42); const to = [-0.13 + 0.45 * Math.sin(a), 1.2, 0.13 + 0.48 * Math.cos(a)], room = Math.max(0.2, (SEAT - to[2]) * Math.tan(p.reach / 2) - 0.145); to[0] = clamp(to[0], -room, room); j.at ??= { p: [...p.held.lantern.p], q: [0, 0, 0, 1] }; j.at.p = j.at.p.map((v, i) => v + (to[i] - v) * 0.045); p.leanTo = 0.2; } } return; }
+        const j = p.hands[1].job; p.hand(0, ph === 'lit' ? 'table' : 'cheek', 6); p.mood = 'think'; if (ph === 'lit' && j?.name === 'lantern') { const q = this.who(last.on); if (q) { const d = p.local(q.world([0, 1.3, 0.1])), a = clamp(Math.atan2(d[0], Math.max(d[2], 0.05)), -0.8, 0.42); const to = [-0.13 + 0.40 * Math.sin(a), 1.19, 0.13 + 0.31 * Math.cos(a)], room = Math.max(0.2, (SEAT - to[2]) * Math.tan(p.reach / 2) - 0.145); to[0] = clamp(to[0], -room, room); j.at ??= { p: [...p.held.lantern.p], q: [0, 0, 0, 1] }; j.at.p = j.at.p.map((v, i) => v + (to[i] - v) * (i === 1 ? 0.075 : 0.045)); p.leanTo = 0.2; } } return; }
       if (ph === 'lit' && id === last.on) { p.hand(1, 'mouth', 7); p.hand(0, 'table', 7); p.leanTo = -0.02; p.mood = 'worried'; return; } }
     if (ph === 'strike') { if (strikes) { p.hand(1, 'table', 7); p.leanTo = 0.15; p.mood = 'stern'; return; } if (g.shownThorns?.includes(id)) { p.leanTo = 0.15; p.bow = 0.08; p.mood = 'stern'; if (on) p.free = true; else p.both('clasp', 'clasp', 5); return; } p.free = true; if (!on) this.idle(p, 'worried'); p.mood = 'worried'; return; }
     if (ph === 'end') { const won = (g.winner === 'vigil') === !['thorn', 'breaker', 'forger', 'shroud', 'splinter'].includes(g.roles?.[id]); if (won) { if (!p.busy(1) && this.since() > 0.3 + p.order * 0.07) p.take('cup', 'toast'); p.hand(0, (Math.floor(p.seed) % 2) ? 'open' : 'table', 5); p.mood = 'glad'; p.leanTo = 0.02; if (Math.sin(t * 0.7 + p.seed) > 0.6) p.laughs = t + 0.2; return; } p.drop('cup', 1.5); p.both('table', 'brow', 4); p.bow = 0.26; p.leanTo = 0.15; p.mood = 'sad'; return; }
@@ -267,7 +304,10 @@ export class Hall {
     const [a, b] = [['table', 'table2'], ['table', 'table'], ['clasp', 'clasp'], ['table2', 'chin'], ['cheek', 'table'], ['fold', 'fold2'], ['clasp', 'clasp'], ['table', 'mouth'], ['table2', 'fist']][Math.floor(act[1] * 9)]; p.both(a, b, 4 + act[2] * 2);
   }
   gaze(p) {
-    const t = this.time; if (p.watch) { p.at = p.watch; return; } if (p.hands[1].job?.name === 'card') { p.at = p.world(p.held.card.p); return; }
+    const comer = this.order.find((q) => q.arrival && q !== p && q.fade > 0.3); // heads turn when somebody new walks in
+    if (p.arrival) { const A = p.arrival, m = A.stage; p.nodY = p.nodX = 0; p.at = p.busy(1) ? p.world(p.held.cup.p) : m === 'in' ? p.world([0, 1.2, 2.4]) : m === 'settle' && p.busy(0) ? p.world([0, 1, 0.7]) : (this.time * 0.6 + p.seed) % 2 < 1 ? [0, 1.36, 0] : this.order[0]?.eyeAt && this.order[0] !== p ? this.order[0].world(this.order[0].eyeAt) : [0, 1.36, 0]; return; }
+    if (comer && !p.watch && !p.hands.some((x) => x.job) && Math.sin(this.time * 0.9 + p.seed * 2.3) > -0.45) { p.at = comer.eyeAt ? comer.world(comer.eyeAt) : [comer.place[0], 1.6, comer.place[2]]; p.nodY = 0; p.nodX = 0; return; }
+    const t = this.time; if (p.fright && t > p.fright.from && t < p.fright.until) { const b = p.fright.kind ? this.nearestBat(p.world([0, 1.5, 0])) : null; p.at = b ?? p.world([0, 0.9, 0.8]); p.nodY = p.nodX = 0; return; } if (p.watch) { p.at = p.watch; return; } if (p.hands[1].job?.name === 'card') { p.at = p.world(p.held.card.p); return; }
     const on = p.talk; p.eyes ??= { r: dice(`${this.S.code}${this.key}${p.id}eyes`), at: 0 }; const T = this.since(), due = T > p.eyes.at, r = p.eyes.r, one = () => this.order[Math.floor(r() * this.order.length)]; let s = 0, n1 = 0, who = null; for (let i = 0; i < 400 && T > p.eyes.at; i++) { p.eyes.at += on ? 0.8 + r() * 1.4 : 1.1 + r() * 3.4; s = r(); n1 = r(); who = one(); }
     if (on) { if (due || p.eyeFor !== on) { p.eyeOn = s < 0.72 ? on.to : who; p.eyeFor = on; } }
     else if (due) {
@@ -286,21 +326,26 @@ export class Hall {
     this.gone = Math.min(0.1, (this.drawn ? 0 : this.gone ?? 0) + h); this.drawn = false; this.time += h; const t = this.time; for (const c of this.cues.filter((x) => x.t <= t)) { this.cues.splice(this.cues.indexOf(c), 1); if (c.always || c.key === this.key) c.fn(); }
     if (this.key !== this.lastKey) { this.lastKey = this.key; for (const p of this.people.values()) { p.phaseAt = this.phase0; p.nodY = p.nodX = 0; p.eyes = null; } this.sigh = this.glad = this.startle = null; }
     // a draught through old stone, and now and then something stronger
-    let wind = 0.10 * Math.sin(t * 0.6) + 0.07 * Math.sin(t * 1.7 + 1); this.gusts = this.gusts.filter((g) => t - g.t < 2.4); for (const g of this.gusts) { const s = t - g.t; wind += g.k * ease(0, 0.35, s) * ease(2.3, 0.7, s) * (1 + 0.25 * Math.sin(s * 23)); } this.wind = wind;
+    let wind = 0.10 * Math.sin(t * 0.6) + 0.07 * Math.sin(t * 1.7 + 1) + this.nightAir(h); this.gusts = this.gusts.filter((g) => t - g.t < 2.4); for (const g of this.gusts) { const s = t - g.t; wind += g.k * ease(0, 0.35, s) * ease(2.3, 0.7, s) * (1 + 0.25 * Math.sin(s * 23)); } this.wind = wind;
     for (const c of this.candles) { c.flame.tick(h, clamp(wind + 0.04 * Math.sin(t * 3 + c.tip[0] * 9), -1.25, 1.25)); if (!c.lit && c.smoke > t && Math.random() < h * 26) this.puffs.push({ p: [...c.tip], v: [wind * 0.35 + rnd(-0.02, 0.02), rnd(0.16, 0.26), rnd(-0.02, 0.02)], age: 0, life: rnd(2.2, 3.4), size: 0.016, k: Math.random() * 9, a: 0.75 * clamp((c.smoke - t) / 3) }); }
     for (const f of this.torchFlames) f.tick(h, clamp(wind * 0.7, -1, 1));
     if (this.startle && !this.startled) { this.startled = true; for (const p of this.people.values()) p.stun = t + 0.75 + ((p.order * 0.37) % 1) * 0.55; } if (!this.startle) this.startled = false;
-    this.keepStep(); this.chatter(); for (const p of [...this.people.values()]) { p.fade = clamp(p.fade + (p.leaving ? -h * 1.6 : h * 1.1)); if (p.leaving && p.fade <= 0) { this.people.delete(p.id); continue; } if (Math.abs(p.angleTo - p.angleNow) > 1e-4) { p.angleNow += (p.angleTo - p.angleNow) * (1 - Math.exp(-h * 3.2)); p.sit(p.angleNow, SEAT); } this.direct(p); this.gaze(p); p.update(h); }
+    this.keepStep(); this.chatter(); for (const p of [...this.people.values()]) {
+      if (p.leaving) { p.fade -= h * 1.6; if (p.fade <= 0) { this.people.delete(p.id); continue; } } else if (!p.arrival) p.fade = Math.min(1, p.fade + h * 1.1);
+      const off = p.angleTo - p.angleNow; if (Math.abs(off) > 1e-4) { const go = clamp(off * 3, -0.42, 0.42) * (0.45 + 0.55 * Math.sin(t * 5.2 + p.order) ** 2); p.angleNow += Math.abs(go * h) > Math.abs(off) ? off : go * h; if (!p.arrival) p.sit(p.angleNow, SEAT); } // shuffling along, a hitch of the chair at a time
+      if (p.arrival) { p.arrival.step(h, this.g ? 2.4 : 1); if (p.arrival.done) { p.arrival = null; p.nodAt = t; p.plan = null; } else p.arrival.direct(); } if (!p.arrival) this.direct(p); this.gaze(p); p.update(h); }
     this.own.at = [0, 1.3, -1]; this.own.update(h);
     this.wins.forEach((w, i) => { w.warm += ((w.warmTo ?? 0) - w.warm) * (1 - Math.exp(-h * 2.4)); w.flash *= Math.exp(-h * 1.1); if (w.growing && t > w.growing) { w.grow = Math.min(1, w.grow + h / 4.2); if (w.grow >= 1) w.growing = 0; } this.briars[i].grow = w.grow; });
     this.fall(h);
-    for (const p of this.puffs) { p.age += h; const s = p.p, n = (a, b) => Math.sin(s[0] * 7 + a + p.k) * Math.cos(s[1] * 6 - b + p.k * 2); p.v[0] += (wind * 0.4 + n(t * 1.3, t) * 0.22 - p.v[0]) * h * 2.2; p.v[1] += ((p.a > 0.2 ? 0.20 : 0.02) + n(t, t * 1.2) * 0.07 - p.v[1]) * h * 2; p.v[2] += (n(t * 0.9 + 4, t * 0.7) * 0.18 - p.v[2]) * h * 2; for (let i = 0; i < 3; i++) s[i] += p.v[i] * h; p.size += h * (p.a > 0.2 ? 0.035 : 0.16); } this.puffs = this.puffs.filter((p) => p.age < p.life).slice(-230);
+    for (const p of this.puffs) if (p.fog) { // heavier than the air it comes into
+      p.age += h; const s = p.p, r = Math.hypot(s[0], s[2]), low = (r < 1.95 && s[1] > 0.95 ? TOP : 0) + p.size * 0.40 + 0.04, down = s[1] > low + 0.01, sink = p.over && r > 1.9 ? -0.24 : -0.62; p.v[1] += ((down ? sink : 0) - p.v[1]) * h * 1.6; if (!down) { s[1] += (low - s[1]) * Math.min(1, h * 6); p.v[1] = Math.max(0, p.v[1]); } const go = (down ? (p.over ? 0.8 : 0.55) : 0.26) + wind * 0.25, curl = 0.18 * Math.sin(t * 0.4 + p.k * 3); p.v[0] += (p.out[0] * go + p.out[2] * curl - p.v[0]) * h * 0.8; p.v[2] += (p.out[2] * go - p.out[0] * curl - p.v[2]) * h * 0.8; if (!p.over && r < 2.7) { const k = (2.7 - r) * h * 1.4 / r; p.v[0] += s[0] * k; p.v[2] += s[2] * k; } for (let i = 0; i < 3; i++) s[i] += p.v[i] * h; p.size += h * (down ? 0.10 : 0.13);
+    } else { p.age += h; const s = p.p, n = (a, b) => Math.sin(s[0] * 7 + a + p.k) * Math.cos(s[1] * 6 - b + p.k * 2); p.v[0] += (wind * 0.4 + n(t * 1.3, t) * 0.22 - p.v[0]) * h * 2.2; p.v[1] += ((p.a > 0.2 ? 0.20 : 0.02) + n(t, t * 1.2) * 0.07 - p.v[1]) * h * 2; p.v[2] += (n(t * 0.9 + 4, t * 0.7) * 0.18 - p.v[2]) * h * 2; for (let i = 0; i < 3; i++) s[i] += p.v[i] * h; p.size += h * (p.a > 0.2 ? 0.035 : 0.16); } this.puffs = this.puffs.filter((p) => p.age < p.life).slice(-230);
     for (const k of ['dim', 'red', 'moonUp']) this[k].step(h); this.watchFrom(h);
   }
   // Where your head turns.
   watchFrom(h) {
     const v = this.see, asp = this.w / this.h, f = this.focus, tall = asp < 1.05, lobby = this.phase === 'lobby', t = this.time; let look = [0, 1.36, -1.6], zoom = 1, share = 1; let eye = [0, 1.72, 2.5];
-    if (lobby) { eye = [0.35 * Math.sin(t * 0.05), 1.86, 2.75]; look = [1.1 * Math.sin(t * 0.071), 1.62, -3]; zoom = 1.12; }
+    if (lobby) { eye = [0.35 * Math.sin(t * 0.05), 1.86, 2.75]; look = [1.1 * Math.sin(t * 0.071), 1.62, -3]; zoom = 1.12; const comer = [...this.people.values()].findLast((p) => p.arrival && p.fade > 0.1 && !/sit|settle/.test(p.arrival.stage)); if (comer) look[0] = clamp(comer.place[0] * 0.75, -2.4, 2.4) * clamp(this.w / this.h / 1.35, 0.4, 1); }
     if (f?.at) { look = f.at; zoom = f.zoom; eye = [0, 1.68, 2.34]; }
     if (f?.window != null) { const c = this.wins[f.window].centre; share = f.share; look = [mix(0, c[0], tall ? Math.max(share, 0.7) : share * 0.74), mix(1.5, 2.72, share), mix(-1.6, c[2], share)]; zoom = f.zoom; }
     if (f?.pair) { const [a, b] = f.pair.map((id) => this.who(id)); if (a && b) { look = [(a.place[0] + b.place[0]) * 0.36, 1.42, (a.place[2] + b.place[2]) * 0.36 - 0.6]; zoom = f.zoom; } }
@@ -326,19 +371,21 @@ export class Hall {
     const mw = this.wins[this.moonWin], to = [mw.centre[0] * 0.04, 0.86, 0.42], D = unit(sub(mw.centre, to)), up = this.moonUp.x; s.moonD.set(D); s.moonWin = up > 0.01 ? this.moonWin : -1; const mk = (mw.broken ? 1.0 : 2.7) * up * mix(1.35, 1, dim); s.moonC.set([0.62 * mk, 0.80 * mk, 1.12 * mk]); s.sky.set([0.085, 0.115, 0.19]); const am = mix(0.55, 1, dim); s.ambU.set([0.0135 * am, 0.0125 * am, 0.0155 * am]); s.ambD.set([0.0085 * am, 0.0055 * am, 0.0045 * am]);
     { const z = D, x = unit(cross([0, 1, 0], z)), y = cross(z, x), c = [0, 0.9, 0], r = 3.6, n = 0.5, f = 9, e = add(c, mul(z, 4.5)); s.moonM = new Float32Array([x[0] / r, y[0] / r, (-2 / (f - n)) * -z[0] * -1, 0, x[1] / r, y[1] / r, (-2 / (f - n)) * z[1], 0, x[2] / r, y[2] / r, (-2 / (f - n)) * z[2], 0, -dot(x, e) / r, -dot(y, e) / r, 0, 1]); s.moonM[2] = (-2 / (f - n)) * z[0]; s.moonM[14] = (2 / (f - n)) * dot(z, e) - (f + n) / (f - n); }
     this.wins.forEach((w, i) => { const now = i === this.moonWin ? up : 0, night = 0.75 + now * 1.6 * mix(1.35, 1, dim); this.windows[i].state.set([night * (1 - w.warm * 0.4), w.warm * 0.85, w.flash * 1.9, 0]); const tint = [[1, 0.55, 0.5], [0.6, 0.75, 1], [0.8, 0.9, 0.75], [0.9, 0.7, 0.5], [0.8, 0.6, 0.95]][i], k = (0.07 + now * 0.30) * (w.broken ? 1.6 : 1); s.winC.set([0, 1, 2].map((c) => (w.broken ? 0.9 : tint[c]) * [0.5, 0.7, 1][c] * k * (1 - w.warm * 0.4) + [1, 0.60, 0.24][c] * (w.warm * 0.62 + w.flash * 2.6)), i * 3); });
+    this.wins.forEach((w, i) => { this.rays[i * 4 + 3] = w.broken ? 0 : w.warm * mix(0.62, 1, dim) * (1 + 0.05 * Math.sin(t * 0.37 + i * 2)) + w.flash * 1.2; }); s.rays = this.rays;
     // ---- people, their chairs and what they hold
     s.lantern.fill(0); const parts = (p, c, list) => { for (const mesh of list) { const it = { mesh, m: p.m, row: p.row, pal: c.pal, fade: p.fade, look: p.look, iris: c.iris, head: c.shape, brow: c.brow, lids: c.lids, face: p.face, pattern: c.pattern ?? undefined, at: p.place, glow: p.glow }; if (mesh.startsWith('sleeve')) it.keep = p.keep(mesh.endsWith('R') ? 1 : 0); items.push(it); if (p.fade > 0.5) casters.push(it); } };
     for (const p of this.people.values()) {
+      if (p.fade < 0.02) continue;
       if (p.lantern || p.lanternFade > 0) { // the lantern swings from the hand that carries it
         const o = p.held.lantern, j = p.hands[1].job, swings = j?.name === 'lantern' && o.out, sw = p.swing ??= [new Muscle(0, 5.2, 0.13), new Muscle(0, 5.2, 0.13), null], hook = p.world(add(o.p, [0, 0.352, 0])); let dn = [0, 1, 0]; if (swings) { sw[2] ??= hook; const v = sub(hook, sw[2]); sw[2] = hook; sw[0].v += v[0] * 7; sw[1].v += v[2] * 7; sw[0].step(this.gone ?? 1 / 60); sw[1].step(this.gone ?? 1 / 60); dn = unit([-sw[0].x * 0.5, 1, -sw[1].x * 0.5]); } else sw[2] = null;
         p.hangs = [sub(hook, mul(dn, 0.352)), dn];
       }
       const c = p.c, sl = `sleeve${c.sleeve}`, holds = p.has('sword'); p.glow = (p.glow ?? 0) + ((holds ? 0.012 : 0) - (p.glow ?? 0)) * 0.05; parts(p, c, [c.body, c.head, sl, `${sl}R`, 'hand', 'handR', ...(c.cloak ? ['cloak'] : [])]);
       // the chair goes back as its owner stands
-      const away = 0.3 * ease(0.02, 0.75, p.rise.x), cm = away > 0.001 ? p.m.slice() : p.m; if (away > 0.001) { cm[12] -= p.f[0] * away; cm[14] -= p.f[2] * away; } const ch = { mesh: 'chair', m: cm, pal: PLAIN, fade: p.fade, at: p.place }; items.push(ch); if (p.fade > 0.5) casters.push(ch);
+      const away = p.chairAt ? 0 : 0.3 * ease(0.02, 0.75, p.rise.x), cm = p.chairAt ?? (away > 0.001 ? p.m.slice() : p.m); if (away > 0.001) { cm[12] -= p.f[0] * away; cm[14] -= p.f[2] * away; } const ch = { mesh: 'chair', m: cm, pal: PLAIN, fade: p.fade, at: p.place }; items.push(ch); if (p.fade > 0.5) casters.push(ch);
       const show = (mesh, m, more = {}) => { const it = { mesh, m, pal: PLAIN, fade: p.fade, at: p.place, ...more }; if (it.fade < 0.02) return; items.push(it); if (it.fade > 0.5) casters.push(it); };
-      const cup = p.held.cup, axis = qr(cup.q, [0, 1, 0]), slope = clamp(axis[1], 0.5, 1), run = unit([axis[0] + 1e-5, 0, axis[2]]), deep = 0.098 + 0.044 * p.wine; show('goblet', posed(p, cup), { pal: c.pal });
-      { const o = add(cup.p, add(mul(axis, deep), [0, 0, 0])), a = p.dir(run), b = cross(a, [0, 1, 0]), k = 0.86 + 0.14 * p.wine; const m = at(p.world(o), mul(a, k / slope), [0, 1, 0], mul(b, k)); show('wine', m); }
+      const cup = p.held.cup, axis = qr(cup.q, [0, 1, 0]), slope = clamp(axis[1], 0.5, 1), run = unit([axis[0] + 1e-5, 0, axis[2]]), deep = 0.098 + 0.044 * p.wine; const cj = p.hands[1].job; show('goblet', posed(p, cj?.name === 'cup' && cj.roll ? { p: cup.p, q: qm(cup.q, turn([0, 1, 0], THINGS.cup.spin(cj.roll))) } : cup), { pal: c.pal, fade: p.fade * (p.cupFade ?? 1) }); // it turns with the hand that holds it
+      { const o = add(cup.p, add(mul(axis, deep), [0, 0, 0])), a = p.dir(run), b = cross(a, [0, 1, 0]), k = 0.86 + 0.14 * p.wine; const m = at(p.world(o), mul(a, k / slope), [0, 1, 0], mul(b, k)); show('wine', m, { fade: p.fade * (p.cupFade ?? 1) }); }
       show('sword', posed(p, p.held.sword));
       const fade = (k, on) => (p[`${k}Fade`] = clamp((p[`${k}Fade`] ?? 0) + (on ? 0.03 : -0.03)));
       const lit = fade('lantern', p.lantern); if (lit > 0) {
@@ -346,12 +393,13 @@ export class Hall {
       const ham = fade('hammer', this.phase === 'strike' && this.g?.waiting.includes(p.id)); if (ham > 0) show('hammer', posed(p, p.held.hammer), { fade: Math.min(p.fade, ham) });
       const card = fade('card', this.phase === 'reveal' && (this.g?.waiting.includes(p.id) || p.hands[1].job?.name === 'card')); if (card > 0) show('card', posed(p, p.held.card), { fade: Math.min(p.fade, card) });
     }
+    for (const b of this.bats) if (t > b.from) for (const [mesh, x, y, z, p] of batParts(b, t)) { const it = { mesh, m: at(p, x, y, z, b.size), pal: BAT, glow: 0.02 }; items.push(it); if (Math.hypot(p[0], p[2]) < 3.4) casters.push(it); }
     if (!this.lite) { parts(this.own, { pal: this.ownPal }, ['sleeve0', 'sleeve0R', 'hand', 'handR']); casters.length -= 4; } // yours cast no shadow: nobody else can see you
     for (const b of this.banners) { b.wave[1] = t; b.wave[3] = clamp(this.wind, -1, 1); }
     if (this.lite) { s.still = this.still; s.who ??= new Float32Array(44); s.who.fill(0); let k = 0; for (const p of this.people.values()) if (k < 11 && p.crown) { const w = p.world(p.crown); s.who.set([p.place[0], w[1] - 0.02, p.place[2], p.fade], k++ * 4); } } else items.push(...this.still); items.push(...this.banners); for (let i = 0; i < 5; i++) if (this.wins[i].grow > 0) items.push(this.briars[i]);
-    if (this.lite) return Object.assign(s, { cam, items, flames, windows: this.windows, winA: this.winA, winBox: this.winBox, time: t % 1000, shards: this.shards?.data ?? null, exposure: 2.25 * (this.gain ?? 1), red: clamp(this.red.x) });
+    if (this.lite) return Object.assign(s, { cam, items, flames, windows: this.windows, winA: this.winA, winBox: this.winBox, time: t % 1000, shards: this.shards?.data ?? null, puffs: this.puffs, exposure: 2.25 * (this.gain ?? 1), red: clamp(this.red.x) });
     // ---- smoke and dust
-    const d = this.puffData; let n = 0; const order = this.puffs.map((p) => ({ p, k: dot(sub(p.p, cam.eye), cam.z) })).sort((a, b) => a.k - b.k); for (const { p } of order) { const k = p.age / p.life; d.set([p.p[0], p.p[1], p.p[2], p.size, p.a * Math.min(1, p.age * 9) * (1 - k) * (1 - k), p.k + t * 0.1, 0, p.k], n++ * 8); }
+    const d = this.puffData; let n = 0; const order = this.puffs.map((p) => ({ p, k: dot(sub(p.p, cam.eye), cam.z) })).sort((a, b) => a.k - b.k); for (const { p } of order) { const k = p.age / p.life; d.set([p.p[0], p.p[1], p.p[2], p.size, p.a * Math.min(1, p.age * (p.fog ? 1.6 : 9)) * (1 - k) * (p.fog ? 1 : 1 - k), p.k + t * (p.fog ? 0.05 : 0.1), p.fog ? 0.34 : 0, p.k], n++ * 8); }
     for (const p of this.dustP) { const w = [p.p[0] + 0.25 * Math.sin(t * 0.13 + p.k), p.p[1] + 0.2 * Math.sin(t * 0.09 + p.k * 2), p.p[2] + 0.25 * Math.cos(t * 0.11 + p.k)]; d.set([...w, 0.0045, 1.6 * (0.5 + 0.5 * Math.sin(t * 0.7 + p.k * 5)), 0, 1, 0], n++ * 8); }
     return Object.assign(s, { cam, items, casters, flames, windows: this.windows, winA: this.winA, winBox: this.winBox, tex: this.tex, time: t % 1000, shards: this.shards?.data ?? null, puffs: { data: d, count: n }, dust: 0.06, exposure: 2.25 * (this.gain ?? 1), bloom: 0.045, red: clamp(this.red.x) });
   }
@@ -367,7 +415,7 @@ export class Hall {
   start() {
     if (this.going || this.stopped) return; this.going = true; let last = 0; const loop = (now) => {
       if (this.stopped) return; this.raf = requestAnimationFrame(loop); if (document.hidden || !this.ready || !this.w || this.paused) { last = 0; return; } if (this.lite && last && now - last < 38) return; const h = last ? Math.min(0.5, (now - last) / 1000) : 1 / 60; if (last) this.keepUp(now - last); last = now;
-      try { for (let left = h; left > 1e-4; left -= 0.034) this.tick(Math.min(left, 0.034)); this.render(); if (this.onFirst) { this.onFirst(); this.onFirst = null; } } catch (e) { this.fail(e); }
+      try { for (let left = h; left > 1e-4; left -= 0.034) this.tick(Math.min(left, 0.034)); if (this.blind) return; /* something else fills the screen just now */ this.render(); if (this.onFirst) { this.onFirst(); this.onFirst = null; } } catch (e) { this.fail(e); }
     }; this.raf = requestAnimationFrame(loop);
   }
   // If this device can't keep up, draw a little smaller rather than stutter.

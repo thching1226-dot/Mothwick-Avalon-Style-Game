@@ -31,7 +31,8 @@ def inside(k, m, pts):
 def bend(k, m, bones, row, keep=None, step=1):
     g = mesh(k); p, n, s = g['p'][::step], g['n'][::step], g['s'][::step]
     if row >= 0:
-        B = bones[row].reshape(27, 3, 4); w = s[:, 3:4] / 255; A = B[s[:, 1]] * w[..., None] + B[s[:, 2]] * (1 - w[..., None]); p = np.einsum('ijk,ik->ij', A[:, :, :3], p) + A[:, :, 3]; n = np.einsum('ijk,ik->ij', A[:, :, :3], n)
+        B = bones[row].reshape(29, 3, 4); w = s[:, 3:4] / 255; r = np.clip((.055 - p[:, 0]) / .11, 0, 1); r = (r * r * (3 - 2 * r))[:, None, None]; J = lambda b: np.where(((b == 25) | (b == 26))[:, None, None], B[b] * (1 - r) + B[np.minimum(b + 2, 28)] * r, B[b]) # two legs from one sculpture, as gfx.js does
+        A = J(s[:, 1].astype(int)) * w[..., None] + J(s[:, 2].astype(int)) * (1 - w[..., None]); p = np.einsum('ijk,ik->ij', A[:, :, :3], p) + A[:, :, 3]; n = np.einsum('ijk,ik->ij', A[:, :, :3], n)
     w = p @ m[:3, :3].T + m[:3, 3]
     if row >= 0: arm = (s[:, 1] >= 7) & (s[:, 1] <= 24) & (np.hypot(w[:, 0], w[:, 2]) < 1.73) & (w[:, 1] > .88); w[arm, 1] = np.maximum(w[arm, 1], .9845) # as gfx.js does
     if keep: # cloth pushed off whatever the hand is holding, as gfx.js does

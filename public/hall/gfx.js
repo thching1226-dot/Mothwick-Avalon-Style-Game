@@ -3,8 +3,9 @@
 
 import { mat } from '/gl.js';
 import { TORCHES } from '/hall/people.js';
+import { batSculptures } from '/bats.js';
 
-const WIDE = 27 * 3; // three rows of a matrix for each bone
+const WIDE = 29 * 3; // three rows of a matrix for each bone
 const FACES = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]], SPAN = Math.tan((46.5 * Math.PI) / 180), NEAR = 0.1, FAR = 9.5, CAST = 1024;
 
 const COMMON = `
@@ -16,6 +17,7 @@ uniform vec4 uFlame[5];
 uniform vec3 uWinC[5]; uniform vec2 uWinA[5]; // colour let in, and the turn of its wall
 uniform vec4 uWinBox; // half width, half height, centre height, distance of the walls
 uniform int uMoonWin; uniform float uTime;
+uniform vec4 uRay[5]; // for each window that has held, the way to the sun, and how strongly it shines in
 uniform mat4 uMoonM;
 uniform sampler2DArray uGlass, uLead, uDetail; uniform sampler2D uWallC, uWallN, uFloorC, uFloorN, uArms; uniform sampler2DShadow uCast, uMoonCast;
 const vec3 FIRE = vec3(1., .575, .265);
@@ -31,6 +33,11 @@ vec3 moonAt(vec3 p, float soft) {
   vec3 m = meet(uMoonWin, p, uMoonD); if (m.z < 0. || abs(m.x) > 1. || abs(m.y) > 1.) return vec3(0.);
   vec4 g = textureLod(uGlass, vec3(m.xy * vec2(.5, -.5) + .5, uMoonWin), log2(1. + (soft + m.z * .010) * 340.));
   return mix(vec3(.32), pow(g.rgb, vec3(1.5)) * 1.7, g.a);
+}
+// Daylight that reaches p through window i, once it has held.
+vec3 rayAt(int i, vec3 p, float soft) {
+  vec3 m = meet(i, p, uRay[i].xyz); if (m.z < 0. || abs(m.x) > 1. || abs(m.y) > 1.) return vec3(0.);
+  vec4 g = textureLod(uGlass, vec3(m.xy * vec2(.5, -.5) + .5, i), log2(1. + (soft + m.z * .009) * 340.)); return pow(g.rgb, vec3(1.35)) * vec3(2.3, 2.0, 1.75) * g.a * uRay[i].w;
 }
 `;
 
@@ -66,6 +73,7 @@ vec3 shade(vec3 p, vec3 n, vec3 v, Look k, vec3 up) {
   if (uLan.w > 0.) { vec3 q = uLan.xyz - p; float e = dot(q, q); q /= sqrt(e); lamp(n, v, q, uLanC * uLan.w / (e + .01) * mix(1., k.ao, .5), k); }
   for (int i = 0; i < 5; i++) { vec3 w = vec3(uWinA[i].x * uWinBox.w, uWinBox.z, -uWinA[i].y * uWinBox.w) - p; float e = dot(w, w); w /= sqrt(e); float f = max(dot(w, vec3(uWinA[i].x, 0., -uWinA[i].y)), 0.); dif += uWinC[i] * f * (max(dot(n, w), 0.) * .85 + .10) * 1.4 / (e + 1.2) * k.ao * (1. - k.metal * .7); spe += uWinC[i] * f * .55 / (e + 1.2) * pow(1. - max(dot(n, v), 0.), 4.) * max(dot(n, w) + .3, 0.) * k.gloss * k.ao; }
   if (uMoonWin >= 0) { float m = dot(n, uMoonD); if (m > -.3 * k.soft) { vec3 c = moonAt(p, .02); if (c.r + c.g + c.b > .002) lamp(n, v, uMoonD, c * uMoonC * moonShadow(p, n), k); } }
+  for (int i = 0; i < 5; i++) if (uRay[i].w > .01 && dot(n, uRay[i].xyz) > -.3 * k.soft && (p.y > .9 || length(p.xz) > 1.95)) { vec3 c = rayAt(i, p, .02); if (c.r + c.g + c.b > .004) lamp(n, v, uRay[i].xyz, c * mix(1., k.ao, .7), k); }
   // polished things catch the windows
   if (k.gloss > .9 && k.rough < .5) { vec3 r = reflect(-v, n); float fr = k.metal > .5 ? .8 : .04 + .96 * pow(1. - max(dot(n, v), 0.), 5.); for (int i = 0; i < 5; i++) { vec3 m = meet(i, p, r); if (m.z > 0. && abs(m.x) < 1.15 && abs(m.y) < 1.1) { vec2 e = smoothstep(vec2(1.15, 1.1), vec2(.85, .9), abs(m.xy)); vec4 g = textureLod(uGlass, vec3(clamp(m.xy, -1., 1.) * vec2(.5, -.5) + .5, i), 2. + k.rough * 9.); spe += mix(vec3(1.), g.rgb * g.rgb, g.a) * uWinC[i] * fr * mix(vec3(1.), k.a, k.metal) * e.x * e.y * (.45 - .5 * k.rough); } } vec3 lc = normalize(uCan.xyz - p); float room = pow(max(dot(r, lc) * .5 + .5, 0.), 5.) + .16 * smoothstep(-.1, .25, r.y) * (.5 + .5 * sin(r.x * 9. + r.z * 7.)); spe += (mix(uAmbD, uAmbU, r.y * .5 + .5) * 1.6 + FIRE * (.010 + .060 * room) * (.3 + uCan.w * .3)) * mix(vec3(fr * .6), k.a, k.metal) * k.ao; }
   return k.a * dif + spe;
@@ -94,11 +102,12 @@ vec3 mimic(vec3 p) {
   pull(d, m, vec3(.0100, -.0320, .0900), vec3(.0014, .0008, 0.) * c.y, .0070);
   return p + vec3(d.x * s, d.yz) * smoothstep(-.11, -.085, q.y);
 }
+vec4 joint(uint b, int k, float right) { vec4 r = texelFetch(uBones, ivec2(int(b) * 3 + k, uRow), 0); return b == 25u || b == 26u ? mix(r, texelFetch(uBones, ivec2(int(b) * 3 + 6 + k, uRow), 0), right) : r; }
 void pose(out vec3 p, out vec3 n) {
   vB0 = uLo + aP * uSize; vN0 = oct(aO); p = vB0; n = vN0; grown = 0.;
   if (uRow >= 0) {
-    int a = int(aS.y) * 3, b = int(aS.z) * 3; float w = float(aS.w) / 255.; if (uHead.x > 0. && (aS.y == 4u || aS.y == 5u) && aS.x != 12u && aS.x != 14u && aS.x != 39u) p = mimic(p); vec4 q = vec4(p, 1.);
-    vec4 r0 = mix(texelFetch(uBones, ivec2(b, uRow), 0), texelFetch(uBones, ivec2(a, uRow), 0), w), r1 = mix(texelFetch(uBones, ivec2(b + 1, uRow), 0), texelFetch(uBones, ivec2(a + 1, uRow), 0), w), r2 = mix(texelFetch(uBones, ivec2(b + 2, uRow), 0), texelFetch(uBones, ivec2(a + 2, uRow), 0), w);
+    float w = float(aS.w) / 255., right = smoothstep(.055, -.055, vB0.x); if (uHead.x > 0. && (aS.y == 4u || aS.y == 5u) && aS.x != 12u && aS.x != 14u && aS.x != 39u) p = mimic(p); vec4 q = vec4(p, 1.);
+    vec4 r0 = mix(joint(aS.z, 0, right), joint(aS.y, 0, right), w), r1 = mix(joint(aS.z, 1, right), joint(aS.y, 1, right), w), r2 = mix(joint(aS.z, 2, right), joint(aS.y, 2, right), w);
     p = vec3(dot(r0, q), dot(r1, q), dot(r2, q)); n = normalize(vec3(dot(r0.xyz, n), dot(r1.xyz, n), dot(r2.xyz, n)));
     if (aS.y >= 7u && aS.y <= 24u) { vec2 w = (uM * vec4(p, 1.)).xz; float in_ = smoothstep(1.738, 1.722, length(w)) * smoothstep(.80, .88, p.y); p.y = mix(p.y, max(p.y, .9845 + .25 * max(0., .984 - p.y) * .02), in_); } // cloth lies on the table, it doesn't sink into it
   } else if (uWave.x > 0.) { // hanging cloth: held at the top, freer lower down
@@ -210,7 +219,7 @@ void main() {
   o = vec4(c, 1.);
 }`],
   // the same shapes, seen from a light
-  cast: [`${SKINNED} flat out int vMat; out vec2 vX; void main() { vec3 p, n; pose(p, n); vMat = int(aS.x); vX = aX; gl_Position = uVP * vec4(p, 1.); }`, 'precision highp float; uniform float uFade; void main() { if (uFade < .5) discard; }'],
+  cast: [`${SKINNED} flat out int vMat; out vec2 vX; uniform float uSlim; void main() { vec3 p, n; pose(p, n); p -= n * uSlim; vMat = int(aS.x); vX = aX; gl_Position = uVP * vec4(p, 1.); }`, 'precision highp float; uniform float uFade; void main() { if (uFade < .5) discard; }'],
 
   // stained glass, lit from outside; where it has gone, the night
   glass: [`uniform mat4 uVP, uM; uniform vec4 uWinBox; uniform vec2 uOff; out vec3 vP, vL; out vec2 vU; void main() { vec2 q = vec2(gl_VertexID % 2, gl_VertexID / 2) * 2. - 1.; vU = q * vec2(.5, -.5) + .5; vL = vec3(q.x * uWinBox.x, uWinBox.z + q.y * uWinBox.y, uOff.x); vec4 p = uM * vec4(vL, 1.); vP = p.xyz; gl_Position = uVP * p; }`, `${COMMON}
@@ -249,14 +258,21 @@ void main() {
   // smoke, breath and dust: soft round puffs
   puff: [`layout(location=0) in vec4 aA; layout(location=1) in vec4 aB; uniform mat4 uVP; uniform vec3 uCX, uCY; out vec2 vQ; out vec4 vB; out vec3 vP;
 void main() { vec2 q = vec2(gl_VertexID % 2, gl_VertexID / 2) * 2. - 1.; vQ = q; vB = aB; float c = cos(aB.y), s = sin(aB.y); vec2 r = vec2(c * q.x - s * q.y, s * q.x + c * q.y) * aA.w; vP = aA.xyz + uCX * r.x + uCY * r.y; gl_Position = uVP * vec4(vP, 1.); }`, `${COMMON}
-in vec2 vQ; in vec4 vB; in vec3 vP; out vec4 o; void main() { float r = dot(vQ, vQ); if (r > 1.) discard; if (vB.z > .5) { float a = exp(-r * 4.) * vB.x; vec3 L = moonAt(vP, .01) * uMoonC * .6; vec3 l = uCan.xyz - vP; L += FIRE * uCan.w * .20 / (dot(l, l) + .15); o = vec4(L * a, 0.); return; }
-  float d = fbm(vQ * 1.6 + vB.y * 9. + vB.w) * exp(-r * 2.4) * (1. - r), a = clamp(d * vB.x * 2., 0., .8); vec3 l = uCan.xyz - vP; vec3 L = uAmbU * 3. + moonAt(vP, .02) * uMoonC * .35 + FIRE * uCan.w * .10 / (dot(l, l) + .12); o = vec4(L * vec3(1.5, 1.5, 1.6) * a, a * .55); }`],
+in vec2 vQ; in vec4 vB; in vec3 vP; out vec4 o; void main() { float r = dot(vQ, vQ); if (r > 1.) discard; if (vB.z > .5) { float a = exp(-r * 4.) * vB.x; vec3 L = moonAt(vP, .01) * uMoonC * .6; for (int i = 0; i < 5; i++) if (uRay[i].w > .01) L += rayAt(i, vP, .01) * .8; vec3 l = uCan.xyz - vP; L += FIRE * uCan.w * .20 / (dot(l, l) + .15); o = vec4(L * a, 0.); return; }
+  float d = fbm(vQ * 1.6 + vB.y * 9. + vB.w) * exp(-r * 2.4) * (1. - r), a = clamp(d * vB.x * 2., 0., .8); vec3 l = uCan.xyz - vP; vec3 L = uAmbU * 3. + moonAt(vP, .02) * uMoonC * .35 + uSky * vB.z * 2.6 + FIRE * uCan.w * .10 / (dot(l, l) + .12); o = vec4(L * vec3(1.5, 1.5, 1.6) * a, a * .55); }`],
 
   air: [`out vec3 vD; out vec2 vU; uniform vec3 uCX, uCY, uCZ; uniform vec2 uTan, uShift; void main() { vec2 q = vec2(gl_VertexID % 2, gl_VertexID / 2) * 4. - 1.; vU = q * .5 + .5; vD = -uCZ + uCX * (q.x + uShift.x) * uTan.x + uCY * (q.y + uShift.y) * uTan.y; gl_Position = vec4(q, 0., 1.); }`, `${COMMON}
-in vec3 vD; in vec2 vU; out vec4 o; uniform highp sampler2D uDepth; uniform float uDust; uniform vec2 uRange;
+in vec3 vD; in vec2 vU; out vec4 o; uniform highp sampler2D uDepth;
+void span(float a, float b, inout float lo, inout float hi) { if (abs(b) < 1e-5) { if (abs(a) > 1.) hi = -1.; return; } float p = (-1. - a) / b, q = (1. - a) / b; lo = max(lo, min(p, q)); hi = min(hi, max(p, q)); }
+ uniform float uDust; uniform vec2 uRange;
 void main() {
   float z = textureLod(uDepth, vU, 0.).r * 2. - 1., lin = 2. * uRange.x * uRange.y / (uRange.y + uRange.x - z * (uRange.y - uRange.x)), L = length(vD); vec3 d = vD / L; float end = min(lin * L, 13.); vec3 s = vec3(0.);
   if (uMoonWin >= 0) { float m = dot(d, uMoonD), g = .60, ph = (1. - g * g) / pow(1. + g * g - 2. * g * m, 1.5) * .22 + .12, dt = end / 14., j = ign(gl_FragCoord.xy); for (int i = 0; i < 14; i++) { vec3 p = uEye + d * (float(i) + j) * dt; vec3 c = moonAt(p, .015); s += c * (.7 + .6 * vn(p.xz * 1.3 + p.y + uTime * .07)); } s *= dt * uMoonC * ph * uDust * .42; }
+  // the shafts from windows that held: where the line of sight goes in and out of each, then a few looks between
+  for (int i = 0; i < 5; i++) if (uRay[i].w > .01) {
+    vec3 D = uRay[i].xyz, n = vec3(-uWinA[i].x, 0., uWinA[i].y), x = vec3(uWinA[i].y, 0., uWinA[i].x); float k = dot(D, n), t0 = (-(uWinBox.w + .19) - dot(uEye, n)) / k, t1 = -dot(d, n) / k, lo = 0., hi = end;
+    span((dot(uEye, x) + dot(D, x) * t0) / uWinBox.x, (dot(d, x) + dot(D, x) * t1) / uWinBox.x, lo, hi); span((uEye.y + D.y * t0 - uWinBox.z) / uWinBox.y, (d.y + D.y * t1) / uWinBox.y, lo, hi); if (t1 > 0.) lo = max(lo, -t0 / t1); else hi = min(hi, -t0 / min(t1, -1e-5));
+    if (hi > lo) { float dt = (hi - lo) / 7., j = ign(gl_FragCoord.xy + float(i) * 3.), m = dot(d, D), ph = .55 / pow(1.36 - 1.2 * m, 1.5) * .30 + .16; vec3 c = vec3(0.); for (int q = 0; q < 7; q++) { vec3 p = uEye + d * (lo + (float(q) + j) * dt); float w = smoothstep(.55, 1.5, p.y + 1.1) * exp(-.10 * max(0., t0 + t1 * (lo + (float(q) + j) * dt))); c += rayAt(i, p, .028) * w * (.62 + .76 * vn(vec2(p.x + p.z, p.y * .7) * 1.6 + vec2(uTime * .06, uTime * -.035))); } s += c * dt * ph * uDust * 3.4; } }
   #define GLOW(P, W) { vec3 q = P - uEye; float b = dot(q, d), h = sqrt(max(dot(q, q) - b * b, 1e-4)); s += FIRE * (W) * uDust * .115 * (atan((end - b) / h) + atan(b / h)) / (h + .10); }
   GLOW(uCan.xyz, uCan.w * .30) for (int i = 0; i < ${TORCHES}; i++) GLOW(uTorch[i].xyz, uTorch[i].w * .55)
   if (uLan.w > 0.) { vec3 q = uLan.xyz - uEye; float b = dot(q, d), h = sqrt(max(dot(q, q) - b * b, 1e-4)); s += uLanC * uLan.w * uDust * .30 * (atan((end - b) / h) + atan(b / h)) / (h + .03); }
@@ -357,15 +373,17 @@ export class Gfx {
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); this.panes = put(panes); this.leads = put(leads);
   }
   reglass(i, canvas) { const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.panes); gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, canvas.width, canvas.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, canvas); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); }
-  load(buffer, meta) {
+  // light: the small copies of the sculptures, which are plenty for casting shadows
+  load(buffer, meta, light = false) {
     const gl = this.gl, bytes = meta.verts * 16, vb = gl.createBuffer(), ib = gl.createBuffer(); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(buffer, 0, bytes), gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint8Array(buffer, bytes), gl.STATIC_DRAW);
-    for (const [k, m] of Object.entries(meta.meshes)) this.meshes[k] = { ...this.wire(vb, ib, m.v * 16), lo: m.lo, size: m.size, count: m.count, at: m.i * 2 };
+    this.shades ??= {}; for (const [k, m] of Object.entries(meta.meshes)) (light ? this.shades : this.meshes)[k] = { ...this.wire(vb, ib, m.v * 16), lo: m.lo, size: m.size, count: m.count, at: m.i * 2, slim: light ? 0.007 : 0 };
   }
   wire(vb, ib, at) { const gl = this.gl, vao = gl.createVertexArray(); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); for (let i = 0; i < 4; i++) gl.enableVertexAttribArray(i); gl.vertexAttribPointer(0, 3, gl.UNSIGNED_SHORT, true, 16, at); gl.vertexAttribPointer(1, 2, gl.UNSIGNED_BYTE, true, 16, at + 6); gl.vertexAttribPointer(2, 2, gl.SHORT, true, 16, at + 8); gl.vertexAttribIPointer(3, 4, gl.UNSIGNED_BYTE, 16, at + 12); gl.bindVertexArray(null); return { vao }; }
   // simple shapes built here: hanging cloth, and the card people look at
   sheet() {
     const make = (name, w, h, nx, ny, m, y1) => { const n = (nx + 1) * (ny + 1), b = new ArrayBuffer(n * 16), v = new DataView(b), ix = []; let i = 0; for (let y = 0; y <= ny; y++) for (let x = 0; x <= nx; x++, i++) { v.setUint16(i * 16, (x / nx) * 65535, true); v.setUint16(i * 16 + 2, (y / ny) * 65535, true); v.setUint16(i * 16 + 4, 0, true); v.setUint8(i * 16 + 6, 255); v.setInt16(i * 16 + 8, 0, true); v.setInt16(i * 16 + 10, 0, true); v.setUint8(i * 16 + 12, m); v.setUint8(i * 16 + 15, 255); if (x < nx && y < ny) { const a = i, c = i + nx + 1; ix.push(a, a + 1, c + 1, a, c + 1, c); } } const gl = this.gl, vb = gl.createBuffer(), ib = gl.createBuffer(); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, b, gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(ix), gl.STATIC_DRAW); this.meshes[name] = { ...this.wire(vb, ib, 0), lo: [-w / 2, y1 - h, 0], size: [w, h, 1e-6], count: ix.length, at: 0 }; };
     make('banner', 0.62, 1.5, 10, 22, 34, 0); make('card', 0.085, 0.135, 1, 1, 24, 0.0675);
+    for (const [name, b] of Object.entries(batSculptures(29, 5))) { const gl = this.gl, vb = gl.createBuffer(), ib = gl.createBuffer(); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, b.corners, gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, b.index, gl.STATIC_DRAW); this.meshes[name] = { ...this.wire(vb, ib, 0), lo: b.lo, size: b.size, count: b.index.length, at: 0 }; }
   }
   shards(verts, index) { const gl = this.gl; this.shard ??= { vao: gl.createVertexArray(), vb: gl.createBuffer(), ib: gl.createBuffer() }; const s = this.shard; gl.bindVertexArray(s.vao); gl.bindBuffer(gl.ARRAY_BUFFER, s.vb); gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, s.ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 28, 12); gl.bindVertexArray(null); s.count = index.length; }
 
@@ -383,11 +401,11 @@ export class Gfx {
   bind(unit, t, u, kind = this.gl.TEXTURE_2D) { const gl = this.gl; gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(kind, t); if (u != null) gl.uniform1i(u, unit); }
   // what every lit surface needs to know
   lights(u, s) {
-    const gl = this.gl, c = s.cam; gl.uniform3fv(u.uEye, c.eye); gl.uniform3fv(u.uMoonD, s.moonD); gl.uniform3fv(u.uMoonC, s.moonC); gl.uniform3fv(u.uSky, s.sky); gl.uniform3fv(u.uAmbU, s.ambU); gl.uniform3fv(u.uAmbD, s.ambD); gl.uniform4fv(u.uCan, s.candle); gl.uniform4fv(u.uTorch, s.torches); gl.uniform4fv(u.uLan, s.lantern); gl.uniform3fv(u.uLanC, s.lanternC); if (u.uFlame) gl.uniform4fv(u.uFlame, s.flamePos); gl.uniform3fv(u.uWinC, s.winC); gl.uniform2fv(u.uWinA, s.winA); gl.uniform4fv(u.uWinBox, s.winBox); gl.uniform1i(u.uMoonWin, s.moonWin); gl.uniform1f(u.uTime, s.time); if (u.uMoonM) gl.uniformMatrix4fv(u.uMoonM, false, s.moonM);
+    const gl = this.gl, c = s.cam; gl.uniform3fv(u.uEye, c.eye); gl.uniform3fv(u.uMoonD, s.moonD); gl.uniform3fv(u.uMoonC, s.moonC); gl.uniform3fv(u.uSky, s.sky); gl.uniform3fv(u.uAmbU, s.ambU); gl.uniform3fv(u.uAmbD, s.ambD); gl.uniform4fv(u.uCan, s.candle); gl.uniform4fv(u.uTorch, s.torches); gl.uniform4fv(u.uLan, s.lantern); gl.uniform3fv(u.uLanC, s.lanternC); if (u.uFlame) gl.uniform4fv(u.uFlame, s.flamePos); gl.uniform3fv(u.uWinC, s.winC); gl.uniform2fv(u.uWinA, s.winA); gl.uniform4fv(u.uWinBox, s.winBox); gl.uniform1i(u.uMoonWin, s.moonWin); gl.uniform1f(u.uTime, s.time); gl.uniform4fv(u.uRay, s.rays); if (u.uMoonM) gl.uniformMatrix4fv(u.uMoonM, false, s.moonM);
     const A = gl.TEXTURE_2D_ARRAY; this.bind(0, this.panes, u.uGlass, A); this.bind(1, this.leads, u.uLead, A); this.bind(2, this.detail, u.uDetail, A); this.bind(3, s.tex.wallC, u.uWallC); this.bind(4, s.tex.wallN, u.uWallN); this.bind(5, s.tex.floorC, u.uFloorC); this.bind(6, s.tex.floorN, u.uFloorN); this.bind(7, this.arms, u.uArms); this.bind(8, this.cast.t, u.uCast); this.bind(9, this.moonCast.t, u.uMoonCast);
   }
-  item(u, it) {
-    const gl = this.gl, m = this.meshes[it.mesh]; gl.bindVertexArray(m.vao); gl.uniformMatrix4fv(u.uM, false, it.m); gl.uniform3fv(u.uLo, m.lo); gl.uniform3fv(u.uSize, m.size); gl.uniform1i(u.uRow, it.row ?? -1); gl.uniform4fv(u.uWave, it.wave ?? ZERO); gl.uniform1f(u.uFade, it.fade ?? 1); if (it.keep) gl.uniform4fv(u.uKeep, it.keep); else gl.uniform4fv(u.uKeep, NOTHING);
+  item(u, it, shade = false) {
+    const gl = this.gl, m = (shade && this.shades?.[it.mesh]) || this.meshes[it.mesh]; if (shade) gl.uniform1f(u.uSlim, m.slim ?? 0); gl.bindVertexArray(m.vao); gl.uniformMatrix4fv(u.uM, false, it.m); gl.uniform3fv(u.uLo, m.lo); gl.uniform3fv(u.uSize, m.size); gl.uniform1i(u.uRow, it.row ?? -1); gl.uniform4fv(u.uWave, it.wave ?? ZERO); gl.uniform1f(u.uFade, it.fade ?? 1); if (it.keep) gl.uniform4fv(u.uKeep, it.keep); else gl.uniform4fv(u.uKeep, NOTHING);
     if (u.uPal) { if (this.pal !== it.pal) { gl.uniform3fv(u.uPal, it.pal); this.pal = it.pal; } gl.uniform1f(u.uGrow, it.grow ?? 1); gl.uniform1f(u.uEmblem, it.emblem ?? 0); gl.uniform1f(u.uGlow, it.glow ?? 0); gl.uniform2fv(u.uPattern, it.pattern ?? ZERO2); if (it.iris) { gl.uniform3fv(u.uLook, it.look); gl.uniform3fv(u.uTint, it.iris); } } // a face is only looked at where there is one
     gl.uniform4fv(u.uHead, it.head ?? ZERO); if (it.head) { gl.uniform4fv(u.uFace, it.face); if (u.uBrow) { gl.uniform4fv(u.uBrow, it.brow); gl.uniform1f(u.uLid, it.lids); } }
     gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_SHORT, m.at);
@@ -398,8 +416,8 @@ export class Gfx {
     // who the candles and the moon can't reach
     let u = this.use('cast'); this.bind(10, this.boneTex, u.uBones); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.cast.f); gl.viewport(0, 0, CAST * 2, CAST * 2); gl.clear(gl.DEPTH_BUFFER_BIT); const P = mat.persp(2 * Math.atan(SPAN), 1, NEAR, FAR), L = s.candle;
-    FACES.forEach((d, i) => { const z = [-d[0], 0, -d[2]], x = [-d[2], 0, d[0]], V = new Float32Array([x[0], 0, z[0], 0, x[1], 1, z[1], 0, x[2], 0, z[2], 0, -(x[0] * L[0] + x[2] * L[2]), -L[1], -(z[0] * L[0] + z[2] * L[2]), 1]); gl.viewport((i & 1) * CAST, (i >> 1) * CAST, CAST, CAST); gl.uniformMatrix4fv(u.uVP, false, mat.mul(P, V)); for (const it of s.casters) { if (it.at) { const dx = it.at[0] - L[0], dz = it.at[2] - L[2], f = dx * d[0] + dz * d[2], q = Math.abs(dx * x[0] + dz * x[2]); if (f < -0.35 || q > Math.max(f, 0) * 1.06 + 0.62) continue; } this.item(u, it); } });
-    if (s.moonWin >= 0) { gl.bindFramebuffer(gl.FRAMEBUFFER, this.moonCast.f); gl.viewport(0, 0, 1024, 1024); gl.clear(gl.DEPTH_BUFFER_BIT); gl.uniformMatrix4fv(u.uVP, false, s.moonM); for (const it of s.casters) this.item(u, it); }
+    FACES.forEach((d, i) => { const z = [-d[0], 0, -d[2]], x = [-d[2], 0, d[0]], V = new Float32Array([x[0], 0, z[0], 0, x[1], 1, z[1], 0, x[2], 0, z[2], 0, -(x[0] * L[0] + x[2] * L[2]), -L[1], -(z[0] * L[0] + z[2] * L[2]), 1]); gl.viewport((i & 1) * CAST, (i >> 1) * CAST, CAST, CAST); gl.uniformMatrix4fv(u.uVP, false, mat.mul(P, V)); for (const it of s.casters) { if (it.at) { const dx = it.at[0] - L[0], dz = it.at[2] - L[2], f = dx * d[0] + dz * d[2], q = Math.abs(dx * x[0] + dz * x[2]); if (f < -0.35 || q > Math.max(f, 0) * 1.06 + 0.62) continue; } this.item(u, it, true); } });
+    if (s.moonWin >= 0) { gl.bindFramebuffer(gl.FRAMEBUFFER, this.moonCast.f); gl.viewport(0, 0, 1024, 1024); gl.clear(gl.DEPTH_BUFFER_BIT); gl.uniformMatrix4fv(u.uVP, false, s.moonM); for (const it of s.casters) this.item(u, it, true); }
     gl.disable(gl.POLYGON_OFFSET_FILL);
     // the hall
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.ms); gl.viewport(0, 0, this.W, this.H); gl.clearColor(0.002, 0.002, 0.004, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);

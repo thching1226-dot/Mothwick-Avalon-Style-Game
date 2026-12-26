@@ -5,6 +5,7 @@
 import { World, Room, Lead, Stem, Swing, Flame, seeded, area } from '/physics.js';
 import { FEEL, glide, moving, settled } from '/motion.js';
 import { Renderer, Shape, mat, preload, rosebud } from '/gl.js';
+import { BODY, WING, batParts } from '/bats.js';
 
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const mix = (a, b, t) => a + (b - a) * t;
@@ -163,6 +164,13 @@ function hooded(r, rng, x, z, tall, face = 0) {
   return r.shape(s);
 }
 
+const FUR = [0.12, 0.082, 0.062, 0.12], SKIN = [0.23, 0.12, 0.09, 0.3];
+function batShapes(r) {
+  const wing = (f) => { const s = new Shape(); for (const up of [1, -1]) s.sheet((u, v) => { const p = f(up > 0 ? u : 1 - u, v); p[1] += up * 0.0006; return p; }, 14, 6, (u, v) => (v > 0.9 ? FUR : SKIN), [0.6, 0]); return r.shape(s); };
+  return { batBody: r.shape(new Shape().sheet(BODY, 18, 16, FUR, [0.95, 0.6])), batArm: wing(WING.batArm), batHand: wing(WING.batHand) };
+}
+const batMeshes = (shapes, bats, t) => bats.filter((b) => t > b.from && t < b.from + b.takes).flatMap((b) => batParts(b, t).map(([name, x, y, z, p]) => ({ mesh: shapes[name], at: mat.set(p, x, y, z, b.size) })));
+
 // Loose pieces of one window, ready to draw.
 function pieces(r, win, bodies) {
   const v = [], ix = [], T = 0.002;
@@ -259,33 +267,52 @@ const MOON = [0.55, 0.72, 1.05];
 // -------------------------------------------------------------------- scenes
 
 const films = {
-  // One window, at the end of its night.
+  // One window, at the end of its night. If it goes, the night itself comes in after the stone:
+  // cold air that sinks as it enters, and then whatever was sheltering under the eaves.
   async window({ r, asp, emit, window: n, result }) {
     const w = await Pane3.make(r, `window-${n}`, [0, 2.75], [0.66, 1.32]), room = building(r, [w]), rng = seeded(n * 13);
     const held = result === 'held', brk = held ? null : new Breakage(r, [w], n * 7 + 1);
     const at = [0.1 - (n % 3) * 0.1, 2.9 + (n % 2) * 0.16, WZ];
     if (brk) { const v = [0.7 - (n % 2) * 1.4, -0.8, 10.5]; brk.throw(at, v, 1.15, 0.052); brk.cut(w, at, v, 0.27, n * 11); }
-    let said = false;
-    const eye = [0.62, 2.35, 4.1], dust = { count: 160, box: [[-1.4, 0.8, 0.05], [1.4, 4, 3.4]] };
+    const said = new Set(), once = (k, f) => { if (!said.has(k)) { said.add(k); f(); } };
+    const tall = () => asp() < 0.9, dust = { count: 160, box: [[-1.4, 0.8, 0.05], [1.4, 4, 3.4]] };
+    const fog = held ? null : { rect: [-2.5, 0, 5, 4.4], z: 0.34, grid: [300, 264], h: 1 / 60, due: 0, t: 0, gust: 0, wide: 0.085, sunny: 0.1, sources: [] };
+    const bat = held ? null : batShapes(r), way = n % 2 ? 1 : -1;
+    const bats = held ? [] : Array.from({ length: 13 }, (_, i) => {
+      const k = i % 2 ? -way : way, out = [k * (0.5 + rng() * 1.3), 3.1 + rng() * 1.4], hole = [at[0] + (rng() - 0.5) * 0.2, at[1] - 0.08 + rng() * 0.3];
+      return { from: 1.95 + i * 0.29 + rng() * 0.18, takes: 1.7 + rng() * 0.6, beat: 8.5 + rng() * 2.5, phase: rng() * 6, size: 1.45 + rng() * 0.5, path: [[hole[0] - k * 0.5, hole[1] - 0.6, -2.2], [hole[0], hole[1], -0.2], [k * (0.25 + rng() * 0.4), 2.5 + rng() * 0.7, 1.7], [-k * rng() * 0.5, 2.2 + rng() * 1.1, 3.6], [out[0], out[1], 5.6], [out[0] * 1.9, out[1] + 0.5, 8.4]] };
+    });
     return {
-      length: held ? 4.2 : 4.6, title: held ? 2.2 : 1.75, cut: true,
+      length: held ? 5.6 : 6.8, title: held ? 2.2 : 1.75, cut: true,
       step(h, t) {
-        if (held && t >= 1.2 && !said) { said = true; emit('held', { t, gain: 0.8, pan: 0 }); }
+        if (held && t >= 1.2) once('held', () => emit('held', { t, gain: 0.8, pan: 0 }));
         if (brk) {
           brk.tick(h, t, (s) => { emit('break', { t, gain: 1, pan: 0 }); emit('lost', { t, gain: 0.7, pan: 0, after: 0.45 }); brk.strike(w, [s.ball.p[0], s.ball.p[1]], s.ball.v, 0.27, n * 11); s.ball.v = s.ball.v.map((x) => x * 0.68); });
           knocks(brk.world, emit, t);
+          if (t > 1.5) once('gust', () => emit('gust', { t, gain: 0.6, pan: 0.1, rate: 0.8 }));
+          if (t > 2.15) once('bats', () => emit('bats', { t, gain: 0.8, pan: 0 }));
+          const blow = smooth(span(t, 1.2, 1.7)) * (0.72 + 0.28 * Math.sin(t * 2.3)), k = smooth(span(t, 1.2, 2.4));
+          fog.due = Math.min(fog.due + h, 0.1); fog.gust = 0.22 * way * Math.sin(t * 0.9) * k;
+          fog.sources = [[-0.1, -0.12], [0.1, -0.1], [0, 0.05], [-0.17, 0.02], [0.18, 0.03], [0.02, -0.22]].map(([x, y], i) => ({ x: at[0] + x * 1.1 + 0.05 * Math.sin(t * 5 + i * 2), y: at[1] + y + 0.04 * Math.sin(t * 6.3 + i), smoke: 4.2 * blow, heat: -15 * blow }));
+          dust.wind = (dust.wind ?? 0) + h * way * blow * 2.5;
         }
       },
       view(t) {
         brk?.frame();
-        const k = held ? smooth(span(t, 0.75, 3.3)) : 0, day = held ? smooth(span(t, 0.9, 3.4)) : 0;
+        const k = held ? smooth(span(t, 0.75, 3.3)) : 0, day = held ? smooth(span(t, 0.9, 3.4)) : 0, high = tall(), kick = !held && t > 1.15 ? Math.exp(-(t - 1.15) * 5) : 0, windy = held ? 0 : smooth(span(t, 1.25, 1.6)) * (0.75 + 0.25 * Math.sin(t * 2.3));
+        const camera = high
+          ? { eye: [0.7 + Math.sin(t * 0.5) * 0.02 + kick * 0.012 * Math.sin(t * 70), 2.0 + kick * 0.012 * Math.cos(t * 61), 7.3 - t * 0.05], at: [0, 2.12, 0], fov: fit(2.5, 6.0, 7.3, asp()) }
+          : { eye: [0.62 + Math.sin(t * 0.5) * 0.012, 2.35, 4.1 - t * 0.03], at: [0, 2.62, 0], fov: fit(1.75, 3.05, 4.1, asp()) };
         return {
-          camera: { eye: [eye[0] + Math.sin(t * 0.5) * 0.012, eye[1], eye[2] - t * 0.03], at: [0, 2.62, 0], fov: fit(1.75, 3.05, 4.1, asp()) },
-          sun: held ? { dir: sunDir(mix(24, 15, k), mix(14, 33, k)), colour: [mix(0.5, 8.5, day), mix(0.4, 6.4, day), mix(0.4, 4.1, day)], roof: [10, 7.05] } : { dir: sunDir(20, 34), colour: MOON.map((x) => x * 1.7) },
+          camera,
+          sun: held ? { dir: sunDir(mix(24, high ? 9 : 15, k), mix(14, high ? 50 : 33, k)), colour: [mix(0.5, 8.5, day), mix(0.4, 6.4, day), mix(0.4, 4.1, day)], roof: [10, 7.05] } : { dir: sunDir(high ? 12 : 20, high ? 50 : 34), colour: MOON.map((x) => x * 1.7) },
           sky: held ? { top: mix3([0.03, 0.05, 0.11], [0.2, 0.32, 0.6], day), low: mix3([0.09, 0.1, 0.15], [0.9, 0.62, 0.42], day), through: mix3([0.05, 0.065, 0.11], [0.42, 0.4, 0.4], day), glow: 0.13, cloud: 0.5 } : NIGHT,
           ambient: held ? mix3([0.010, 0.012, 0.018], [0.16, 0.14, 0.12], day) : [0.011, 0.015, 0.024],
-          candles: [{ at: [-1.5, 1.5, 1.5], power: 0.42 * (1 + 0.04 * Math.sin(t * 17) + 0.03 * Math.sin(t * 29)) }],
-          windows: [w], room, meshes: brk ? brk.meshes() : [], shards: brk?.shards, dust, air: held ? 0.055 : 0.03,
+          candles: [
+            { at: high ? [-1.75, 1.7, 1.9] : [-1.5, 1.5, 1.5], power: (high ? 1.45 : 0.42) * (1 + 0.04 * Math.sin(t * 17) + 0.03 * Math.sin(t * 29) - windy * (0.25 + 0.2 * Math.sin(t * 31) * Math.sin(t * 13))) },
+            ...(high ? [{ at: [1.8, 1.35, 2.3], power: 1.05 * (1 + 0.04 * Math.sin(t * 19 + 1) + 0.03 * Math.sin(t * 27) - windy * (0.25 + 0.2 * Math.sin(t * 29 + 2) * Math.sin(t * 11))) }] : []),
+          ],
+          windows: [w], room, meshes: brk ? [...brk.meshes(), ...batMeshes(bat, bats, t)] : [], shards: brk?.shards, dust, air: held ? (high ? mix(0.05, 0.09, day) : 0.055) : 0.03, ...(fog && t > 1.2 && { smoke: fog }),
           exposure: held ? mix(1.9, 0.95, day) : 2.3, bloom: 0.1,
         };
       },
