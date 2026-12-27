@@ -11,7 +11,7 @@ const meta = JSON.parse(read('3d/hall.json'));
 
 const lite = JSON.parse(read('3d/hall-lite.json'));
 
-for (const [file, list, most] of [['hall', meta, 7.8e6], ['hall-lite', lite, 6e5]]) test(`the sculptures in ${file} match their list`, () => {
+for (const [file, list, most] of [['hall', meta, 9.8e6], ['hall-lite', lite, 6e5]]) test(`the sculptures in ${file} match their list`, () => {
   const data = read(`3d/${file}.bin`);
   assert.equal(data.byteLength, list.verts * 16 + list.indices * 2);
   const index = new Uint16Array(data.buffer.slice(data.byteOffset + list.verts * 16, data.byteOffset + data.byteLength));
@@ -30,7 +30,7 @@ for (const [file, list, most] of [['hall', meta, 7.8e6], ['hall-lite', lite, 6e5
 test('every part a person needs has been sculpted, for screens and for phones', () => {
   assert.equal(CAST.length, 10);
   assert.equal(new Set(CAST.map((c) => c.head)).size, 10, 'ten different faces');
-  for (const list of [meta, lite]) for (const c of CAST) for (const k of [c.head, c.body, `sleeve${c.sleeve}`, `sleeve${c.sleeve}R`, 'hand', 'handR', 'goblet', 'sword', 'lantern', 'hammer']) assert.ok(list.meshes[k], k);
+  for (const list of [meta, lite]) for (const c of CAST) for (const k of [c.head, c.body, `sleeve${c.sleeve}`, `sleeve${c.sleeve}R`, 'hand', 'handR', ...c.wear, 'goblet', 'sword', 'lantern', 'hammer']) assert.ok(list.meshes[k], k);
 });
 
 const bones = new Float32Array(BONES * 12 * 12);
@@ -221,7 +221,7 @@ test('people who were here before you opened the page are already seated, and no
 });
 
 test('every sculpture has lighter versions, made from the same corners, that keep the whole face', () => {
-  const far = JSON.parse(read('3d/hall-lod.json')), data = read('3d/hall-lod.bin'), index = new Uint16Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)); assert.equal(far.of, meta.made, 'they go with these sculptures and no others'); assert.deepEqual(Object.keys(far.meshes), Object.keys(meta.meshes)); assert.ok(data.byteLength < 3.6e6);
+  const far = JSON.parse(read('3d/hall-lod.json')), data = read('3d/hall-lod.bin'), index = new Uint16Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)); assert.equal(far.of, meta.made, 'they go with these sculptures and no others'); assert.deepEqual(Object.keys(far.meshes), Object.keys(meta.meshes)); assert.ok(data.byteLength < 3.8e6);
   let full = 0, light = 0;
   for (const [name, levels] of Object.entries(far.meshes)) {
     const m = meta.meshes[name]; let count = m.count, last = 0;

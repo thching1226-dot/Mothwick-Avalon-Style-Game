@@ -13,11 +13,14 @@ import { batParts, batPose } from '/bats.js';
 import { Wind } from '/hall/wind.js';
 
 const STEP = (2 * Math.PI) / 13;
-const BEHIND = [[0.36, 0.50, 1], [1, 0.80, 0.42], [1, 0.32, 0.42], [0.66, 0.40, 1], [0.24, 0.86, 0.70]]; // what each window's glass does to the light
+const BEHIND = [[0.62, 0.68, 0.94], [1, 0.86, 0.60], [1, 0.62, 0.56], [0.74, 0.62, 0.96], [0.60, 0.88, 0.74]]; // what each window's glass does to the light
+const SUN = unit([-0.21, 0.80, -0.98]); // the way to the sun: one sun for every window, high behind the far wall and a little to the left
 const mix = (a, b, t) => a + (b - a) * t, rnd = (a, b) => a + Math.random() * (b - a);
 const file = (path) => fetch(path).then((r) => { if (!r.ok) throw new Error(path); return r; });
 const picture = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error(src)); i.src = src; });
 const canvasOf = (img) => { const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d', { willReadFrequently: false }).drawImage(img, 0, 0); return c; };
+// looking along the light: everything within r of c, for a shadow map
+const above = (z, c, r, back, o = new Float32Array(16)) => { const x = unit(cross([0, 1, 0], z)), y = cross(z, x), n = 0.5, f = back * 2, e = add(c, mul(z, back)), k = -2 / (f - n); for (let i = 0; i < 3; i++) { o[i * 4] = x[i] / r; o[i * 4 + 1] = y[i] / r; o[i * 4 + 2] = k * z[i]; } o[12] = -dot(x, e) / r; o[13] = -dot(y, e) / r; o[14] = -k * dot(z, e) - (f + n) / (f - n); o[15] = 1; return o; };
 // a matrix from a place and three directions
 const at = (p, x, y, z, s = 1) => new Float32Array([x[0] * s, x[1] * s, x[2] * s, 0, y[0] * s, y[1] * s, y[2] * s, 0, z[0] * s, z[1] * s, z[2] * s, 0, p[0], p[1], p[2], 1]);
 const posed = (p, o) => at(p.world(o.p), p.dir(qr(o.q, [1, 0, 0])), p.dir(qr(o.q, [0, 1, 0])), p.dir(qr(o.q, [0, 0, 1])));
@@ -67,7 +70,7 @@ export class Hall {
     this.winBox = new Float32Array([hw, hh, cy, R]); this.winA = new Float32Array(10); this.rays = new Float32Array(20); this.windows = []; this.briars = []; this.wins = [];
     for (let k = 0; k < 13; k++) {
       const j = k > 6 ? k - 13 : k, a = j * STEP, win = Math.abs(j) <= 2, c = (j + 0.5) * STEP; put(win ? 'bayWindow' : 'bayBlind', ring(a, R), { emblem: k * 0.37 }); put('web', ring(a, 0), { emblem: k * 0.21 }); put('rib', ring(c, 0)); put('column', ring(c, R / Math.cos(Math.PI / 13) - 0.03));
-      if (win) { const i = j + 2; this.winA[i * 2] = Math.sin(a); this.winA[i * 2 + 1] = Math.cos(a); this.rays.set(unit([Math.sin(a), 2.15, -Math.cos(a)]), i * 4); /* steep: it falls behind the chairs, and never as far as the table */ const m = ring(a, R); this.windows[i] = { i, m, state: new Float32Array(4) }; this.wins[i] = { a, m, warm: 0, flash: 0, broken: 0, grow: 0, centre: [Math.sin(a) * R, cy, -Math.cos(a) * R] }; this.briars[i] = { mesh: 'briar', m, pal: PLAIN, grow: 0, glow: 0.05 }; }
+      if (win) { const i = j + 2; this.winA[i * 2] = Math.sin(a); this.winA[i * 2 + 1] = Math.cos(a); this.rays.set(SUN, i * 4); const m = ring(a, R); this.windows[i] = { i, m, state: new Float32Array(4) }; this.wins[i] = { a, m, warm: 0, flash: 0, broken: 0, grow: 0, centre: [Math.sin(a) * R, cy, -Math.cos(a) * R] }; this.briars[i] = { mesh: 'briar', m, pal: PLAIN, grow: 0, glow: 0.05 }; }
     }
     put('boss', ring(0, 0)); put('floor', ring(0, 0)); put('table', ring(0, 0)); put('tray', ring(0, 0, TOP)); this.casters0 = [{ mesh: 'table', m: ring(0, 0) }];
     // arms and trophies, one group to a pier
@@ -94,10 +97,11 @@ export class Hall {
     this.torchAt = [-0.5, 0.5, -2.5, 2.5, -3.5, 3.5, -5.5, 5.5].slice(0, TORCHES).map((c) => { const r = R / Math.cos(Math.PI / 13) - 0.03, m = ring(c * STEP, r, 2.42, 0, 0.17, 1.15); put('torch', m); return [m[12] + m[8] * 0.15, 2.52, m[14] + m[10] * 0.15]; });
     this.torchFlames = this.torchAt.map((_, i) => new Flame(0.05, i * 2.1));
     const H = [0.225, 0.3, 0.355, 0.285, 0.2]; this.candles = H.map((h, k) => { const x = (k - 2) * 0.178, z = 0.045 * Math.abs(k - 2) - 0.05, item = { mesh: `candle${k}`, m: at([x, TOP + 0.078, z], [1, 0, 0], [0, 1, 0], [0, 0, 1]), pal: PLAIN }; out.push(item); return { item, tip: [x + 0.006, TOP + 0.078 + h + 0.018, z + 0.002], flame: new Flame(0.011, k * 1.9), lit: true, life: 1 }; });
-    this.still = out; this.chairs = new Map();
+    this.still = out; this.stands = out.filter((it) => /column|stag|boar|round|shield|halberd|hare|pheasant/.test(it.mesh) && !it.cast && it.m[14] < -1); // these only ever stand in the sun's way
+    this.chairs = new Map();
     for (const it of out) if (it.cast) this.casters0.push(it);
     // your own hands, at the bottom of what you see
-    this.own = new Person(this.meta.arm, 11, this.gfx.bones, 11); this.own.sit(Math.PI, 1.98); this.own.leanTo = 0.26; this.own.both(OWN, OWN2, 5); { const me = new Person(this.meta.arm, 11, this.gfx.bones, 11); me.sit(Math.PI); out.push({ mesh: 'goblet', m: posed(me, THINGS.cup.home), pal: PLAIN, laid: true }, { mesh: 'wine', m: posed(me, { ...THINGS.cup.home, p: add(THINGS.cup.home.p, [0, 0.142, 0]) }), pal: PLAIN }, { mesh: 'sword', m: posed(me, THINGS.sword.home), pal: PLAIN, laid: true }); } this.ownPal = pal({ a: [0.11, 0.055, 0.075] }); this.ownPal.set([0.40, 0.235, 0.15], 0);
+    this.own = new Person(this.meta.arm, 11, this.gfx.bones, 11); this.own.sit(Math.PI, 1.98); this.own.leanTo = 0.26; this.own.both(OWN, OWN2, 5); { const me = new Person(this.meta.arm, 11, this.gfx.bones, 11); me.sit(Math.PI); out.push({ mesh: 'goblet', m: posed(me, THINGS.cup.home), pal: PLAIN, laid: true }, { mesh: 'wine', m: posed(me, { ...THINGS.cup.home, p: add(THINGS.cup.home.p, [0, 0.142, 0]) }), pal: PLAIN }, { mesh: 'sword', m: posed(me, THINGS.sword.home), pal: PLAIN, laid: true }); } this.ownPal = pal({ a: [0.11, 0.055, 0.075], fur: [0.21, 0.135, 0.08] }); this.ownPal.set([0.40, 0.235, 0.15], 0);
     this.dustP = Array.from({ length: 70 }, () => ({ p: [rnd(-3, 3), rnd(0.9, 4.4), rnd(-4.5, 1.6)], k: Math.random() * 9 }));
     this.puffData = new Float32Array(320 * 8);
   }
@@ -117,7 +121,7 @@ export class Hall {
     const used = new Set(); for (const [id, p] of this.people) if (ids.includes(id)) used.add(p.cast); else if (!p.leaving) { p.leaving = true; }
     ids.forEach((id, i) => {
       let p = this.people.get(id); const a = (i - (n - 1) / 2) * gap;
-      if (!p) { const row = [...Array(11).keys()].find((r) => ![...this.people.values()].some((q) => q.row === r)) ?? 0; const face = S.faces?.[id] ?? S.players.find((q) => q.id === id)?.face, cast = face != null && !used.has(face) ? face : [...Array(10).keys()].find((c) => !used.has(c)) ?? i % 10; p = new Person(this.meta.arm, row, this.gfx.bones, cast); p.cast = cast; used.add(p.cast); p.c = CAST[p.cast]; p.extra = p.c.extra; p.cuff = p.c.cuff; p.fade = 1; p.id = id; p.angleTo = p.angleNow = a; p.sit(a, SEAT); this.people.set(id, p); const came = (S.players.find((q) => q.id === id)?.came ?? (first ? 1e9 : 0)) / 1000; if (!g && came < 11) this.arrive(p, came); }
+      if (!p) { const row = [...Array(11).keys()].find((r) => ![...this.people.values()].some((q) => q.row === r)) ?? 0; const face = S.faces?.[id] ?? S.players.find((q) => q.id === id)?.face, cast = face != null && !used.has(face) ? face : [...Array(10).keys()].find((c) => !used.has(c)) ?? i % 10; p = new Person(this.meta.arm, row, this.gfx.bones, cast); p.cast = cast; used.add(p.cast); p.c = CAST[p.cast]; p.extra = p.c.extra; p.cuff = p.c.cuff; p.lips = p.c.lips; p.fade = 1; p.id = id; p.angleTo = p.angleNow = a; p.sit(a, SEAT); this.people.set(id, p); const came = (S.players.find((q) => q.id === id)?.came ?? (first ? 1e9 : 0)) / 1000; if (!g && came < 11) this.arrive(p, came); }
       p.leaving = false; p.angleTo = a; p.order = i; p.reach = Math.max(gap, 0.35);
     });
     const key = !g ? 'lobby' : `${g.phase}:${g.window}:${g.windows[g.window].proposals.length}`, was = this.key; this.key = key; this.g = g; if (key !== was) { this.phase0 = this.time - Math.min(opts.elapsed ?? 0, first ? 1e6 : 3); this.plan = null; for (const p of this.people.values()) p.plan = null; }
@@ -390,18 +394,18 @@ export class Hall {
     this.torchAt.forEach((p, i) => { const f = this.torchFlames[i], q = 1 + (f.flicker - 1) * 2.4; s.torches.set([p[0], p[1] + 0.16, p[2], 1.25 * q * mix(0.10, 1, dim)], i * 4); flames.push({ at: [p[0], p[1] + 0.015, p[2], 0.135], f: [f.lean * 0.7 + 0.12 * Math.sin(t * 2 + i), mix(0.6, 1, dim), 1 + (f.flicker - 1) * 2, t * 0.7 + i * 5], big: true }); });
     // ---- moon and sky
     const mw = this.wins[this.moonWin], to = [mw.centre[0] * 0.70, 0.1, mw.centre[2] * 0.70], D = unit(sub(mw.centre, to)), up = this.moonUp.x; s.moonD.set(D); s.moonWin = up > 0.01 ? this.moonWin : -1; const mk = (mw.broken ? 1.0 : 2.7) * up * mix(1.35, 1, dim); s.moonC.set([0.62 * mk, 0.80 * mk, 1.12 * mk]); s.sky.set([0.085, 0.115, 0.19]); const am = mix(0.55, 1, dim); s.ambU.set([0.0135 * am, 0.0125 * am, 0.0155 * am]); s.ambD.set([0.0085 * am, 0.0055 * am, 0.0045 * am]);
-    { const z = D, x = unit(cross([0, 1, 0], z)), y = cross(z, x), c = [0, 0.9, 0], r = 3.6, n = 0.5, f = 9, e = add(c, mul(z, 4.5)); s.moonM = new Float32Array([x[0] / r, y[0] / r, (-2 / (f - n)) * -z[0] * -1, 0, x[1] / r, y[1] / r, (-2 / (f - n)) * z[1], 0, x[2] / r, y[2] / r, (-2 / (f - n)) * z[2], 0, -dot(x, e) / r, -dot(y, e) / r, 0, 1]); s.moonM[2] = (-2 / (f - n)) * z[0]; s.moonM[14] = (2 / (f - n)) * dot(z, e) - (f + n) / (f - n); }
-    this.wins.forEach((w, i) => { const now = i === this.moonWin ? up : 0, night = 0.75 + now * 1.6 * mix(1.35, 1, dim); this.windows[i].state.set([night * (1 - w.warm * 0.4), w.warm * 2.6, w.flash * 1.9, 0]); const tint = [[1, 0.55, 0.5], [0.6, 0.75, 1], [0.8, 0.9, 0.75], [0.9, 0.7, 0.5], [0.8, 0.6, 0.95]][i], k = (0.07 + now * 0.30) * (w.broken ? 1.6 : 1); s.winC.set([0, 1, 2].map((c) => (w.broken ? 0.9 : tint[c]) * [0.5, 0.7, 1][c] * k * (1 - w.warm * 0.4) + BEHIND[i][c] * (w.warm * 3.4 + w.flash * 2.6)), i * 3); });
-    this.wins.forEach((w, i) => { this.rays[i * 4 + 3] = w.broken ? 0 : w.warm * mix(0.62, 1, dim) * (1 + 0.05 * Math.sin(t * 0.37 + i * 2)) + w.flash * 1.2; }); s.rays = this.rays;
+    s.moonM = above(D, [0, 0.9, 0], 3.6, 4.5, s.moonM); s.sunM ??= above(SUN, [-0.5, 1.3, -1.9], 4.3, 6);
+    this.wins.forEach((w, i) => { const now = i === this.moonWin ? up : 0, night = 0.75 + now * 1.6 * mix(1.35, 1, dim); this.windows[i].state.set([night * (1 - w.warm * 0.4), w.warm * 1.9, w.flash * 1.7, 0]); const tint = [[1, 0.55, 0.5], [0.6, 0.75, 1], [0.8, 0.9, 0.75], [0.9, 0.7, 0.5], [0.8, 0.6, 0.95]][i], k = (0.07 + now * 0.30) * (w.broken ? 1.6 : 1); s.winC.set([0, 1, 2].map((c) => (w.broken ? 0.9 : tint[c]) * [0.5, 0.7, 1][c] * k * (1 - w.warm * 0.4) + BEHIND[i][c] * (w.warm * 2.3 + w.flash * 2.2)), i * 3); });
+    this.wins.forEach((w, i) => { this.rays[i * 4 + 3] = w.broken ? 0 : w.warm * mix(0.62, 1, dim) * (1 + 0.05 * Math.sin(t * 0.37 + i * 2)) + w.flash * 1.2; }); s.rays = this.rays; s.sunny = false; let day = 0; for (let i = 3; i < 20; i += 4) { day += this.rays[i]; if (this.rays[i] > 0.01) s.sunny = true; } [0.0050, 0.0040, 0.0028].forEach((x, i) => { s.ambU[i] += x * day * 0.7; s.ambD[i] += x * day; }); // what the floor and the walls throw back
     // ---- people, their chairs and what they hold
-    s.lantern.fill(0); const parts = (p, c, list) => { for (const mesh of list) { const it = { mesh, m: p.m, row: p.row, pal: c.pal, fade: p.fade, look: p.look, iris: c.iris, head: c.shape, brow: c.brow, lids: c.lids, face: p.face, pattern: c.pattern ?? undefined, at: p.place, glow: p.glow }; if (mesh.startsWith('sleeve')) it.keep = p.keep(mesh.endsWith('R') ? 1 : 0); items.push(it); if (p.fade > 0.5) casters.push(it); } };
+    s.lantern.fill(0); const parts = (p, c, list) => { for (const mesh of list) { const it = { mesh, m: p.m, row: p.row, pal: c.pal, fade: p.fade, look: p.look, iris: c.iris, head: c.shape, brow: c.brow, fit: c.fit, face: p.face, pattern: c.pattern ?? undefined, at: p.place, glow: p.glow }; if (mesh.startsWith('sleeve')) it.keep = p.keep(mesh.endsWith('R') ? 1 : 0); items.push(it); if (p.fade > 0.5 && !/^(glove|collar)/.test(mesh)) casters.push(it); } }; // what lies close on something else adds nothing to its shadow
     for (const p of this.people.values()) {
       if (p.fade < 0.02) continue;
       if (p.lantern || p.lanternFade > 0) { // the lantern swings from the hand that carries it
         const o = p.held.lantern, j = p.hands[1].job, swings = j?.name === 'lantern' && o.out, sw = p.swing ??= [new Muscle(0, 5.2, 0.13), new Muscle(0, 5.2, 0.13), null], hook = p.world(add(o.p, [0, RING, 0])); let dn = [0, 1, 0]; if (swings) { sw[2] ??= hook; const v = sub(hook, sw[2]); sw[2] = hook; sw[0].v += v[0] * 7; sw[1].v += v[2] * 7; sw[0].step(this.gone ?? 1 / 60); sw[1].step(this.gone ?? 1 / 60); dn = unit([-sw[0].x * 0.5, 1, -sw[1].x * 0.5]); } else sw[2] = null;
         p.hangs = [sub(hook, mul(dn, RING)), dn];
       }
-      const c = p.c, sl = `sleeve${c.sleeve}`, holds = p.has('sword'); p.glow = (p.glow ?? 0) + ((holds ? 0.012 : 0) - (p.glow ?? 0)) * 0.05; parts(p, c, [c.body, c.head, sl, `${sl}R`, 'hand', 'handR', ...(c.cloak ? ['cloak'] : [])]);
+      const c = p.c, sl = `sleeve${c.sleeve}`, holds = p.has('sword'); p.glow = (p.glow ?? 0) + ((holds ? 0.012 : 0) - (p.glow ?? 0)) * 0.05; parts(p, c, [c.body, c.head, sl, `${sl}R`, 'hand', 'handR', ...c.wear]);
       // the chair goes back as its owner stands
       const away = p.chairAt ? 0 : 0.3 * ease(0.02, 0.75, p.rise.x), cm = p.chairAt ?? (away > 0.001 ? p.m.slice() : p.m); if (away > 0.001) { cm[12] -= p.f[0] * away; cm[14] -= p.f[2] * away; } const ch = { mesh: 'chair', m: cm, pal: PLAIN, fade: p.fade, at: p.place }; items.push(ch); if (p.fade > 0.5) casters.push(ch);
       const show = (mesh, m, more = {}) => { const it = { mesh, m, pal: PLAIN, fade: p.fade, at: p.place, ...more }; if (it.fade < 0.02) return; items.push(it); if (it.fade > 0.5) casters.push(it); };
@@ -415,14 +419,14 @@ export class Hall {
       const card = fade('card', this.phase === 'reveal' && (this.g?.waiting.includes(p.id) || p.hands[1].job?.name === 'card')); if (card > 0) show('card', posed(p, p.held.card), { fade: Math.min(p.fade, card) });
     }
     for (const b of this.bats) if (t > b.from) for (const [mesh, x, y, z, p] of batParts(b, t)) { const it = { mesh, m: at(p, x, y, z, b.size), pal: BAT, glow: 0.02 }; items.push(it); if (Math.hypot(p[0], p[2]) < 3.4) casters.push(it); }
-    if (!this.lite) { parts(this.own, { pal: this.ownPal }, ['sleeve0', 'sleeve0R', 'hand', 'handR']); casters.length -= 4; } // yours cast no shadow: nobody else can see you
+    if (!this.lite) { const n = casters.length; parts(this.own, { pal: this.ownPal }, ['sleeve1', 'sleeve1R', 'hand', 'handR', 'glove', 'gloveR']); casters.length = n; } // yours cast no shadow: nobody else can see you
     for (const b of this.banners) { b.wave[1] = t; b.wave[3] = clamp(this.wind, -1, 1); }
     if (this.lite) { s.still = this.still; s.who ??= new Float32Array(44); s.who.fill(0); let k = 0; for (const p of this.people.values()) if (k < 11 && p.crown) { const w = p.world(p.crown); s.who.set([p.place[0], w[1] - 0.02, p.place[2], p.fade], k++ * 4); } } else items.push(...this.still); items.push(...this.banners); for (let i = 0; i < 5; i++) if (this.wins[i].grow > 0) items.push(this.briars[i]);
     if (this.lite) return Object.assign(s, { cam, items, flames, windows: this.windows, winA: this.winA, winBox: this.winBox, time: t % 1000, shards: this.shards?.data ?? null, puffs: this.puffs, exposure: 2.25 * (this.gain ?? 1), red: clamp(this.red.x) });
     // ---- smoke and dust
     const d = this.puffData; let n = 0; const order = this.puffs.map((p) => ({ p, k: dot(sub(p.p, cam.eye), cam.z) })).sort((a, b) => a.k - b.k); for (const { p } of order) { const k = p.age / p.life; d.set([p.p[0], p.p[1], p.p[2], p.size, p.a * Math.min(1, p.age * 9) * (1 - k) ** 2, p.k + t * 0.1, 0, p.k], n++ * 8); }
     for (const p of this.dustP) { const w = [p.p[0] + 0.25 * Math.sin(t * 0.13 + p.k), p.p[1] + 0.2 * Math.sin(t * 0.09 + p.k * 2), p.p[2] + 0.25 * Math.cos(t * 0.11 + p.k)]; d.set([...w, 0.0045, 1.6 * (0.5 + 0.5 * Math.sin(t * 0.7 + p.k * 5)), 0, 1, 0], n++ * 8); }
-    return Object.assign(s, { cam, items, casters, flames, windows: this.windows, winA: this.winA, winBox: this.winBox, tex: this.tex, time: t % 1000, shards: this.shards?.data ?? null, puffs: { data: d, count: n }, wind: this.air.draw(), dust: 0.06, exposure: 2.25 * (this.gain ?? 1), bloom: 0.045, red: clamp(this.red.x) });
+    return Object.assign(s, { cam, items, casters, stands: this.stands, flames, windows: this.windows, winA: this.winA, winBox: this.winBox, tex: this.tex, time: t % 1000, shards: this.shards?.data ?? null, puffs: { data: d, count: n }, wind: this.air.draw(), dust: 0.06, exposure: 2.25 * (this.gain ?? 1), bloom: 0.045, red: clamp(this.red.x) });
   }
   // Names float above heads; the page draws them, this says where.
   label() {

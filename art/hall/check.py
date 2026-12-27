@@ -6,8 +6,11 @@ bends every person into place, and measures how deep any corner of one thing sit
 import base64, ctypes, json, sys, os, collections
 import numpy as np
 from scipy.spatial import cKDTree
-HERE = os.path.dirname(os.path.abspath(__file__)); L = ctypes.CDLL(os.path.abspath(sys.argv[1])); L.start(); F = ctypes.POINTER(ctypes.c_float)
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
+HERE = os.path.dirname(os.path.abspath(__file__)); L = ctypes.CDLL(os.path.abspath(sys.argv[1])); F = ctypes.POINTER(ctypes.c_float); sys.path.insert(0, HERE); import bake; bake.begin(L)
 meta = json.load(open(f'{HERE}/../../public/3d/hall.json')); raw = open(f'{HERE}/../../public/3d/hall.bin', 'rb').read()
+ix = np.frombuffer(raw, '<u2', meta['indices'], meta['verts'] * 16)
 va = np.frombuffer(raw, dtype=[('p', '<u2', 3), ('ao', 'u1'), ('x', 'u1'), ('n', '<i2', 2), ('s', 'u1', 4)], count=meta['verts'])
 SOFT = 0.004 # cloth and skin give this much
 def octa(e):
@@ -15,7 +18,8 @@ def octa(e):
 G = {}
 def mesh(k):
     if k not in G:
-        m = meta['meshes'][k]; a = va[m['v']:m['v'] + m['verts']]; G[k] = dict(p=np.array(m['lo']) + a['p'] / 65535 * np.array(m['size']), n=octa(a['n'].astype(float)), s=a['s'], lo=np.array(m['lo']), hi=np.array(m['lo']) + np.array(m['size']))
+        m = meta['meshes'][k]; a = va[m['v']:m['v'] + m['verts']]; t = ix[m['i']:m['i'] + m['count']].reshape(-1, 3); _, c = connected_components(coo_matrix((np.ones(len(t) * 2), (t[:, [0, 1]].ravel(), t[:, [1, 2]].ravel())), (len(a),) * 2), False); a = a[np.bincount(c)[c] > 7]; # loose hairs bend out of the way
+        G[k] = dict(p=np.array(m['lo']) + a['p'] / 65535 * np.array(m['size']), n=octa(a['n'].astype(float)), s=a['s'], lo=np.array(m['lo']), hi=np.array(m['lo']) + np.array(m['size']))
     return G[k]
 M = lambda m: np.array(m).reshape(4, 4).T
 def probe(g, pts):
@@ -50,7 +54,7 @@ def cloud(P, N, pts, reach=.05, only=None):
     if only is not None: ok &= only[i[:, 0]]
     return float((-s.max(1))[ok].max()) if ok.any() else -1
 
-worst = collections.defaultdict(lambda: (-1, '')); THINGS = ('goblet', 'sword', 'lantern', 'hammer', 'card'); BODY = ('robe', 'gown', 'broad', 'coat', 'stout', 'cloak')
+worst = collections.defaultdict(lambda: (-1, '')); THINGS = ('goblet', 'sword', 'lantern', 'hammer', 'card'); BODY = ('robe', 'gown', 'broad', 'coat', 'stout', 'maiden', 'cloak', 'collar', 'mantle')
 def note(pair, depth, where):
     if depth > worst[pair][0]: worst[pair] = (depth, where)
 for path in sys.argv[2:]:
@@ -109,7 +113,7 @@ for path in sys.argv[2:]:
                     for kb, mb, Pb in B['things']:
                         if kb != 'card': note(f"{k} in neighbour's {kb}", inside(kb, mb, P), who)
                     for kb, (Pb, Nb) in B['parts'].items(): note(f"{k} in neighbour", cloud(Pb, Nb, P), who)
-give = lambda k: SOFT * 2 if 'sleeve' in k and any(b in k.split(' in ')[1] for b in BODY) else SOFT * 1.65 if 'hand' in k and any(b in k.split(' in ')[1] for b in ('head', 'hand')) else SOFT # wool on wool; skin and hair
+give = lambda k: SOFT * 3 if k.endswith(('collar', 'mantle')) else SOFT * 2 if 'sleeve' in k and any(b in k.split(' in ')[1] for b in BODY) else SOFT * 1.65 if 'hand' in k and any(b in k.split(' in ')[1] for b in ('head', 'hand')) else SOFT # fur gives most; then wool on wool; skin and hair
 bad = sorted(((d, k, w) for k, (d, w) in worst.items() if d > give(k)), reverse=True)
 for d, k, w in bad: print(f'{d * 1000:6.1f} mm  {k:38s} {w}')
 print(len(worst), 'kinds of contact looked at,', len(bad), 'deeper than', SOFT * 1000, 'mm'); sys.exit(bool(bad))

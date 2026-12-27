@@ -72,14 +72,14 @@ export const HANDS = {
   off: { p: [0.29, 1.1, 0.35], f: [0.2, 0.08, 1], u: [0.9, 0.42, -0.1], c: 0.08 }, // drawing back from a cup
   open: { p: [0.255, 1.115, 0.34], f: [0.1, 0.24, 1], u: [0.4, -0.9, 0.2], c: 0.2 },
   shrug: { p: [0.285, 1.175, 0.25], f: [0.3, 0.34, 0.86], u: [0.3, -0.92, 0.3], c: 0.24, e: [0.35, -1, -0.1] },
-  heart: { p: [0.1, 1.108, 0.188], f: [-1, 0.42, 0.1], u: [0.12, 0.14, 1], c: 0.16, b: 1, e: [0.55, -0.9, 0] },
+  heart: { p: [0.1, 1.108, 0.197], f: [-1, 0.42, 0.1], u: [0.12, 0.14, 1], c: 0.16, b: 1, e: [0.55, -0.9, 0] },
   fold: { p: [0.012, 1.056, 0.336], f: [-1, 0.08, -0.22], u: [0, 0.5, 0.88], c: 0.32, b: 1, e: [0.6, -0.8, 0.35], cross: 0.34 },
   fold2: { p: [0.024, 1.14, 0.207], f: [-1, 0.0, -0.1], u: [0, 0.4, 0.92], c: 0.42, b: 1, e: [0.6, -0.8, 0.3], cross: 0.1 },
   shield: { p: [0.17, 1.38, 0.255], f: [-0.3, 1, 0.05], u: [0.15, 0.05, -1], c: 0.18, e: [0.5, -0.8, 0.1] },
-  cover: { p: [0.115, 1.535, 0.075], f: [-0.52, 0.42, -0.74], u: [0.42, 0.88, 0.2], c: 0.3, t: 0.2, b: 1, e: [0.75, -0.2, 0.5] }, // over the head
+  cover: { p: [0.115, 1.540, 0.075], f: [-0.52, 0.42, -0.74], u: [0.42, 0.88, 0.2], c: 0.3, t: 0.2, b: 1, e: [0.75, -0.2, 0.5] }, // over the head
   swat: { p: [0.27, 1.50, 0.22], f: [-0.25, 1, 0.25], u: [0.35, 0.2, -1], c: 0.14, e: [0.6, -0.7, 0.1] },
   swat2: { p: [0.16, 1.40, 0.36], f: [-0.75, 0.6, 0.35], u: [0.45, 0.35, -0.8], c: 0.2, e: [0.7, -0.6, 0.1] },
-  hide: { p: [0.135, 1.075, 0.50], f: [-0.93, 0.20, 0.34], u: [0.30, 0.34, 0.90], c: 0.12, t: 0.3, e: [0.6, -0.8, -0.1] }, // a hand put up round a card
+  hide: { p: [0.137, 1.082, 0.50], f: [-0.93, 0.20, 0.34], u: [0.30, 0.34, 0.90], c: 0.12, t: 0.3, e: [0.6, -0.8, -0.1] }, // a hand put up round a card
   brow: { p: [0.062, 1.3, 0.198], f: [-0.22, 1, -0.32], u: [0.25, 0.28, 0.95], c: 0.25, b: 1, e: [0.4, -1, 0.35] },
 };
 for (const h of Object.values(HANDS)) { h.f = unit(h.f); h.u = unit(sub(h.u, mul(h.f, dot(h.u, h.f)))); }
@@ -234,9 +234,9 @@ export class Person {
   // Where a thing is carried to. The cup goes to the lips, wherever the head has got to, and tips up as it empties.
   carry(j) {
     const up = clamp(this.rise.x), lift = mul(STAND, up);
-    if (j.name !== 'cup') return { p: add(j.at?.p ?? j.T.hold.p, lift), q: j.at?.q ?? j.T.hold.q, roll: 1 };
+    if (j.name !== 'cup') return { p: add(j.at?.p ?? add(j.T.hold.p, [0, 0, this.extra?.out ?? 0]), lift), q: j.at?.q ?? j.T.hold.q, roll: 1 };
     if (j.until === 'toast') return { p: add([-0.2, 1.30 + 0.018 * Math.sin(this.t * 2.6), 0.46], lift), q: turn(X, 0.06 * Math.sin(this.t * 2.1)), roll: 0.8 };
-    const s = j.held ?? 0, tip = 0.12 + 0.34 * glideTo(s / 0.8) - 0.34 * glideTo((s - 1.2) / 0.5), lip = add(qr(this.headQ ?? [0, 0, 0, 1], LIPS), this.headP ?? [0, 0, 0]), face = qm(this.headQ ?? [0, 0, 0, 1], turn(X, -tip)), axis = qr(face, Y), in_ = qr(face, [0, 0, -1]);
+    const s = j.held ?? 0, tip = 0.12 + 0.34 * glideTo(s / 0.8) - 0.34 * glideTo((s - 1.2) / 0.5), lip = add(qr(this.headQ ?? [0, 0, 0, 1], this.lips ?? LIPS), this.headP ?? [0, 0, 0]), face = qm(this.headQ ?? [0, 0, 0, 1], turn(X, -tip)), axis = qr(face, Y), in_ = qr(face, [0, 0, -1]);
     return { p: sub(lip, add(mul(axis, 0.18), mul(in_, 0.046))), q: face, roll: 1 };
   }
 
@@ -260,8 +260,9 @@ export class Person {
       for (const [i, v] of pts.entries()) for (const [a, b, r, give, aside] of rods) { const p = add(add(w, push), v), d = sub(b, a), t = clamp(dot(sub(p, a), d) / dot(d, d)), e = sub(p, add(a, mul(d, t))), l = Math.hypot(...e), R = r + (i ? 0.015 : 0.036); if (l < R && l > 1e-4) { if (aside) push[0] += Math.sqrt(R * R - e[2] * e[2]) - e[0]; else for (let q = 0; q < 3; q++) push[q] += e[q] / l * (R - l) * give; } }
     }
     if (!H.job) { // the head and whatever grows on it, then the chest and whatever it wears
-      const hq = flipQ(head.q), hp = flip(head.p), solids = [[hq, hp, [0, 1.42, 0.015], [0.092, 0.128, 0.108]], ...(this.extra?.head ?? []).map((e) => [hq, hp, e[0], e[1]]), [C.q, C.p, [0, 1.1, 0], this.extra?.chest ?? [0.175, 0.25, 0.142]]];
-      for (const v of pts) for (const [q, o, c, r] of solids) { const l = sub(qr(qc(q), sub(add(add(w, push), v), o)), c), e = Math.hypot(l[0] / (r[0] + 0.021), l[1] / (r[1] + 0.021), l[2] / (r[2] + 0.021)); if (e < 1 && e > 0.05) { const n = unit([l[0] / r[0] ** 2, l[1] / r[1] ** 2, l[2] / r[2] ** 2]), d = (1 / e - 1) * Math.hypot(...l) * 0.9, g = qr(q, mul(n, d)); for (let i = 0; i < 3; i++) push[i] += g[i]; } }
+      const hq = flipQ(head.q), hp = flip(head.p), solids = [[hq, hp, [0, 1.42, 0.015], [0.092, 0.128, 0.108]], ...(this.extra?.head ?? []).map((e) => [hq, hp, e[0], e[1]]), [C.q, C.p, [0, 1.1, 0], this.extra?.chest ?? [0.175, 0.25, 0.142]], ...(this.extra?.front ?? []).map((e) => [C.q, C.p, e[0], e[1]])];
+      const back = qr(H.q, mul(A.fwd, -0.085)), thick = this.extra?.front ? 0.044 : 0; // the bracer behind the wrist has to clear a fur as well
+      for (const v of thick ? [...pts, back] : pts) for (const [q, o, c, r] of solids) { const R = v === back ? thick : 0.021, l = sub(qr(qc(q), sub(add(add(w, push), v), o)), c), e = Math.hypot(l[0] / (r[0] + R), l[1] / (r[1] + R), l[2] / (r[2] + R)); if (e < 1 && e > 0.05) { const n = unit([l[0] / r[0] ** 2, l[1] / r[1] ** 2, l[2] / r[2] ** 2]), d = (1 / e - 1) * Math.hypot(...l) * 0.9, g = qr(q, mul(n, d)); for (let i = 0; i < 3; i++) push[i] += g[i]; } }
     }
     this.give ??= [[0, 0, 0], [0, 0, 0]]; const g = this.give[s], most = Math.max(0.02, 2 * h); for (let i = 0; i < 3; i++) { if (!H.job) push[i] = g[i] + clamp(push[i] - g[i], -most, most); g[i] = push[i]; H.p[i].x += push[i]; if (push[i] * H.p[i].v < 0) H.p[i].v = 0; }
   }
@@ -309,7 +310,7 @@ export class Person {
     // eyes, in world directions for the shader
     const E = add(qr(head.q, [0, 1.429, 0.089]), head.p); this.eyeAt = E; const aim = unit(sub(this.local(this.at), E)), inv = qr(qc(head.q), aim); let ey = clamp(Math.atan2(inv[0], Math.max(inv[2], 0.05)), -0.62, 0.62) + this.dart[0], ep = clamp(Math.asin(clamp(-inv[1], -1, 1)), -0.36, 0.42) + this.dart[1] + 0.2 * back;
     const conv = clamp(0.032 / Math.max(0.4, Math.hypot(...sub(this.local(this.at), E))), 0, 0.09); [0, 1].forEach((s) => { const a = ey - (s ? -1 : 1) * conv, d = this.dir(qr(head.q, [Math.sin(a) * Math.cos(ep), -Math.sin(ep), Math.cos(a) * Math.cos(ep)])); this.look.set(d, s * 3); });
-    this.lid += (clamp(ep * 0.62 + 0.05 + (this.sleepy ?? 0) + F.smile.x * 0.05 + 0.22 * back - F.browOut.x * 0.05, -0.1, 0.6) - this.lid) * Math.min(1, h * 16); const lid = child(head, J.lid, turn(X, Math.max(this.lid, shut * 0.74))); bone(6, lid.q, lid.p);
+    this.lid += (clamp(ep * 0.62 - 0.08 + (this.sleepy ?? 0) + F.smile.x * 0.05 + 0.22 * back - F.browOut.x * 0.05, -0.2, 0.6) - this.lid) * Math.min(1, h * 16); const lid = child(head, J.lid, turn(X, Math.max(this.lid, shut * 0.74))); bone(6, lid.q, lid.p);
     this.headQ = head.q; this.headP = head.p; this.crown = add(qr(head.q, [0, 1.6, 0]), head.p);
 
     // ---- arms: decide where the wrist goes and let the elbow follow
@@ -331,7 +332,7 @@ export class Person {
       const clav = child(C, J.clav, turn(Z, this.shrug.x * 0.32 + breath * 0.012 + clamp((T[1] - 1.25 - lift[1]) * 0.9, 0, 0.35))), S0 = add(qr(clav.q, A.S), clav.p), { L1, L2 } = this.bind; let d = sub(T, S0), D = Math.hypot(...d); const dir = mul(d, 1 / D); D = clamp(D, 0.14, (L1 + L2) * 0.997); const tip = add(S0, mul(dir, D)), a = Math.acos(clamp((L1 * L1 + D * D - L2 * L2) / (2 * L1 * D), -1, 1)), along = mul(dir, L1 * Math.cos(a)), out = L1 * Math.sin(a), elbow = (pole) => add(S0, add(along, mul(pole, out)));
       // With the hand where it is, an elbow can still swing round. It settles where the joints are easiest: the arm low, the forearm not
       // wrung, the wrist nearly straight, clear of the ribs and the table, and tucked in before it bumps a neighbour.
-      const flatten = (v) => unit(sub(v, mul(dir, dot(v, dir)))), wish = flatten(want), hs = qr(H.q, this.bind.hs), hu = qr(H.q, this.bind.hu), hf = qr(H.q, this.bind.hf), ease_ = (el) => { const j = joints(S0, el, tip, hs, hu, hf), low = TOP + 0.066 - el[1], reach = bound(el[2], 0.09); return strain(j) + (el[2] > 0.31 && low > 0 && !this.roams ? 60 * low + 6000 * low * low : 0) + (el[0] > reach ? 40 * (el[0] - reach) + 4000 * (el[0] - reach) ** 2 : 0) + (el[2] - S0[2] < 0.17 && el[1] < S0[1] && el[0] < 0.235 ? 2500 * (0.235 - el[0]) ** 2 : 0); };
+      const flatten = (v) => unit(sub(v, mul(dir, dot(v, dir)))), wish = flatten(want), hs = qr(H.q, this.bind.hs), hu = qr(H.q, this.bind.hu), hf = qr(H.q, this.bind.hf), ease_ = (el) => { const j = joints(S0, el, tip, hs, hu, hf), low = TOP + 0.066 - el[1], reach = bound(el[2], 0.09); return strain(j) + (el[2] > 0.31 && low > 0 && !this.roams ? 60 * low + 6000 * low * low : 0) + (el[0] > reach ? 40 * (el[0] - reach) + 4000 * (el[0] - reach) ** 2 : 0) + (el[2] - S0[2] < 0.17 && el[1] < S0[1] && el[0] < 0.235 ? 2500 * (0.235 - el[0]) ** 2 : 0) + (el[0] < 0.12 ? 60 * (0.12 - el[0]) + 3000 * (0.12 - el[0]) ** 2 : 0); }; // nor does an elbow ever swing in front of the breastbone
       let pole = flatten(H.pole ?? wish); const across = cross(dir, pole), swung = (q) => (q ? add(mul(pole, Math.cos(q)), mul(across, Math.sin(q))) : pole), worth = (q) => { const v = swung(q); return ease_(elbow(v)) + 0.5 * (1 - dot(v, wish)); };
       let to = 0, best = worth(0); for (const q of SWING) { const k = worth(q); if (k < best) { best = k; to = q; } } H.round = (H.round ?? s * 3) + 1; if (!H.pole || H.away || H.round % 7 === 0) { let k2 = best - (H.away ? 0.3 : 1.2), q2 = null; for (const q of ROUND) { const k = worth(q); if (k < k2) { k2 = k; q2 = q; } } H.away = q2 !== null; if (q2 !== null) to = q2 > Math.PI ? q2 - 2 * Math.PI : q2; }
       pole = H.pole = flatten(swung(H.pole ? clamp(to * (1 - Math.exp(-h * 11)), -8 * h, 8 * h) : to)); const el = elbow(pole);
@@ -347,21 +348,30 @@ export class Person {
 // ---------------------------------------------------------------- who is who
 // Ten people. A seat's face comes from where it is in the room's list, never from its card.
 const P = (o) => ({ metal: [0.62, 0.4, 0.13], leather: [0.13, 0.065, 0.03], teeth: [0.5, 0.45, 0.36], fur: [0.2, 0.12, 0.065], iris: [0.10, 0.055, 0.02], pattern: null, scale: 1, ...o });
-// Width, height, age and stubble of each face, then its brows (thickness, slant) and hairline (front, side), then how open the eyes are.
-const FACES = [[1, 1, 1, 0, 0.9, -0.2, 0.098, -0.004, 0.88], [0.94, 1, 0, 0, 0.8, 0, 0.066, -0.006, 1.16], [1, 1, 0.35, 0.6, 1.2, 0.5, 0, 0, 0.9], [1, 1, 0.3, 0.7, 1.35, 0.6, 0, 0, 1], [0.95, 1, 0.5, 0, 0.75, 0, 0, 0, 1.05], [0.98, 1, 0, 0.35, 1.05, 0, 0.066, -0.01, 1.1], [1.07, 1, 0.6, 0.3, 1.0, 0.1, 0, 0, 0.92], [0.93, 1, 0, 0, 0.85, 0.1, 0.058, 0.004, 1.14], [1, 1, 0.1, 0.5, 1.3, 0, 0.044, -0.03, 1], [0.97, 1, 0.9, 0, 0.7, -0.1, 0.072, -0.01, 0.98]].map((f) => ({ shape: new Float32Array(f.slice(0, 4)), brow: new Float32Array(f.slice(4, 8)), lids: f[8] }));
-// Beards, hoods and fur that a hand has to go round: middle and half-sizes. Then how deep the chest is with everything on,
-// and what someone in plate and cloak does instead of the things he can't reach round it to do.
-const EXTRA = { 0: { head: [[[0, 1.29, 0.075], [0.062, 0.13, 0.052]]], chest: [0.215, 0.25, 0.155] }, 2: { head: [[[0, 1.42, -0.01], [0.122, 0.145, 0.13]], [[0, 1.3, 0.05], [0.085, 0.07, 0.085]]], chest: [0.2, 0.25, 0.15] }, 3: { head: [[[0, 1.4, 0.0], [0.108, 0.14, 0.118]]], chest: [0.24, 0.27, 0.185], instead: { chin: 'fist', cheek: 'table2', mouth: 'fist', brow: 'table2', heart: 'fist', fold: 'table', fold2: 'table2', clasp: 'table', pray: 'table2' } }, 4: { head: [[[0, 1.4, -0.01], [0.115, 0.15, 0.125]]] }, 6: { chest: [0.21, 0.25, 0.19] }, 7: { head: [[[0, 1.33, 0.01], [0.122, 0.2, 0.106]]] }, 8: { head: [[[0, 1.35, 0.06], [0.07, 0.07, 0.062]]] }, 9: { chest: [0.235, 0.26, 0.165] } };
+// Each face: its age and stubble; its brows (thickness, slant, height); its hairline (front, side); then what heads.py measured: how high the
+// mouth is, how far out the lips come, and the size of the eyes.
+const FACES = [[1, 0, 1.0, -0.2, 0.019, 0.090, -0.004, -0.0736, 0.0952, 0.0148], [0, 0, 0.75, 0, 0.020, 0.070, -0.006, -0.0633, 0.1056, 0.0155], [0.35, 0.85, 1.15, 0.3, 0.017, 0, 0, -0.0739, 0.1062, 0.0149], [0.5, 0.85, 1.2, 0.4, 0.016, 0, 0, -0.0729, 0.0987, 0.0148], [0.45, 0, 0.75, 0, 0.020, 0, 0, -0.0646, 0.1017, 0.0151], [0, 0.7, 1.05, 0, 0.018, 0.070, -0.008, -0.0732, 0.1085, 0.0149], [0.55, 0.7, 1.35, 0.1, 0.016, 0, 0, -0.0730, 0.0982, 0.0148], [0, 0, 0.85, 0.1, 0.020, 0.064, 0.004, -0.0653, 0.0996, 0.0146], [0.2, 0.9, 1.25, 0.2, 0.017, 0.062, -0.012, -0.0724, 0.1008, 0.0149], [1, 0, 0.7, -0.1, 0.019, 0.070, -0.010, -0.0674, 0.0996, 0.0146]].map((f) => ({ shape: new Float32Array([1, 1, f[0], f[1]]), brow: new Float32Array([f[2], f[3], f[5], f[6]]), fit: new Float32Array([0.0615 / -f[7], f[8] - 0.0905, f[4], f[9]]), lips: [0, 1.428 + f[7] - 0.0080, f[8] + 0.022] }));
+// Beards, hoods and fur that a hand has to go round: middle and half-sizes. Then how deep the chest is with everything on, the fur that lies
+// on it, and what someone under a heavy fur does instead of the things he can't reach round it to do.
+const SOFT = { shrug: 'open' }, FUR = [[[0, 1.215, 0.055], [0.115, 0.135, 0.130]]], PELT = [[[0, 1.215, 0.045], [0.21, 0.135, 0.145]]], HEAVY = { chin: 'fist', cheek: 'table2', mouth: 'fist', brow: 'table2', heart: 'fist', fold: 'table', fold2: 'table2', clasp: 'table', pray: 'table2', ...SOFT };
+const EXTRA = {
+  0: { head: [[[0, 1.29, 0.075], [0.075, 0.13, 0.055]], [[0, 1.36, 0], [0.118, 0.2, 0.108]]], chest: [0.215, 0.25, 0.155], front: FUR, instead: { ...SOFT, cheek: 'table2' } }, 1: { head: [[[0, 1.45, 0], [0.108, 0.10, 0.125]]], chest: [0.19, 0.25, 0.155], front: FUR, instead: { ...SOFT, brow: 'chin' } },
+  2: { head: [[[0, 1.42, -0.01], [0.122, 0.145, 0.13]], [[0, 1.27, 0.035], [0.17, 0.09, 0.105]]], chest: [0.2, 0.25, 0.155] }, 3: { head: [[[0, 1.4, 0.0], [0.108, 0.14, 0.118]]], chest: [0.24, 0.27, 0.185], front: PELT, instead: HEAVY },
+  4: { head: [[[0, 1.4, -0.01], [0.115, 0.15, 0.125]], [[0, 1.24, 0.03], [0.16, 0.10, 0.125]]] }, 5: { head: [[[0, 1.44, 0], [0.106, 0.12, 0.115]]], chest: [0.2, 0.25, 0.155] },
+  6: { head: [[[0, 1.30, 0.07], [0.078, 0.11, 0.062]]], chest: [0.21, 0.25, 0.20], front: PELT, instead: HEAVY, out: 0.03 }, 7: { head: [[[0, 1.36, 0], [0.122, 0.2, 0.108]]], chest: [0.19, 0.25, 0.155], front: FUR, instead: SOFT },
+  8: { head: [[[0, 1.31, 0.07], [0.075, 0.12, 0.064]]], chest: [0.222, 0.26, 0.172], front: PELT, instead: HEAVY, out: 0.02 }, 9: { chest: [0.235, 0.26, 0.165], front: FUR, instead: SOFT },
+};
+const ARMOUR = ['pauldron', 'pauldronR', 'glove', 'gloveR'], GLOVES = ['glove', 'gloveR'];
 export const CAST = [
-  P({ body: 'robe', sleeve: 0, skin: [0.50, 0.30, 0.205], a: [0.045, 0.065, 0.125], b: [0.030, 0.040, 0.075], hair: [0.56, 0.53, 0.48], iris: [0.09, 0.14, 0.19] }),
-  P({ body: 'gown', sleeve: 1, skin: [0.60, 0.365, 0.255], a: [0.030, 0.115, 0.060], b: [0.34, 0.24, 0.075], hair: [0.20, 0.085, 0.030], pattern: [9, 0.75], iris: [0.05, 0.11, 0.05], scale: 0.96 }),
-  P({ body: 'robe', sleeve: 0, skin: [0.235, 0.118, 0.062], a: [0.135, 0.075, 0.038], b: [0.105, 0.056, 0.028], hair: [0.020, 0.013, 0.010] }),
-  P({ body: 'broad', sleeve: 2, cloak: true, skin: [0.44, 0.25, 0.155], a: [0.36, 0.32, 0.25], b: [0.24, 0.022, 0.024], hair: [0.055, 0.030, 0.015], scale: 1.03 }),
-  P({ body: 'gown', sleeve: 0, skin: [0.40, 0.225, 0.13], a: [0.155, 0.030, 0.050], b: [0.040, 0.045, 0.085], hair: [0.05, 0.03, 0.02], scale: 0.96 }),
-  P({ body: 'coat', sleeve: 1, skin: [0.175, 0.086, 0.048], a: [0.27, 0.075, 0.018], b: [0.44, 0.25, 0.055], hair: [0.030, 0.022, 0.018], pattern: [11, 0.7] }),
-  P({ body: 'stout', sleeve: 1, skin: [0.56, 0.32, 0.225], a: [0.100, 0.030, 0.115], b: [0.36, 0.24, 0.09], hair: [0.26, 0.23, 0.20], fur: [0.30, 0.25, 0.20], pattern: [8, 0.6], scale: 1.02 }),
-  P({ body: 'gown', sleeve: 1, skin: [0.47, 0.29, 0.185], a: [0.040, 0.060, 0.190], b: [0.42, 0.41, 0.42], hair: [0.018, 0.013, 0.014], metal: [0.50, 0.50, 0.52], pattern: [10, 0.6], scale: 0.97 }),
-  P({ body: 'coat', sleeve: 1, skin: [0.57, 0.33, 0.225], a: [0.21, 0.125, 0.045], b: [0.055, 0.105, 0.035], hair: [0.32, 0.085, 0.022], fur: [0.46, 0.05, 0.02], iris: [0.10, 0.13, 0.08] }),
-  P({ body: 'gown', sleeve: 0, skin: [0.31, 0.165, 0.092], a: [0.060, 0.052, 0.060], b: [0.33, 0.115, 0.095], hair: [0.34, 0.33, 0.33], metal: [0.50, 0.50, 0.52], scale: 0.94 }),
+  P({ body: 'robe', sleeve: 0, wear: ['collar'], skin: [0.50, 0.30, 0.205], a: [0.050, 0.062, 0.095], b: [0.030, 0.040, 0.075], hair: [0.56, 0.53, 0.48], leather: [0.105, 0.052, 0.024], fur: [0.30, 0.27, 0.235], iris: [0.09, 0.14, 0.19] }),
+  P({ body: 'maiden', sleeve: 1, wear: [...ARMOUR, 'collar'], skin: [0.60, 0.365, 0.255], a: [0.055, 0.105, 0.068], b: [0.34, 0.24, 0.075], hair: [0.26, 0.115, 0.040], leather: [0.122, 0.056, 0.027], fur: [0.27, 0.185, 0.115], iris: [0.05, 0.11, 0.05], scale: 0.96 }),
+  P({ body: 'coat', sleeve: 1, wear: ARMOUR, skin: [0.235, 0.118, 0.062], a: [0.115, 0.075, 0.042], b: [0.052, 0.044, 0.036], hair: [0.020, 0.013, 0.010], leather: [0.095, 0.045, 0.021], fur: [0.16, 0.105, 0.065] }),
+  P({ body: 'broad', sleeve: 2, wear: [...GLOVES, 'cloak', 'collar'], skin: [0.44, 0.25, 0.155], a: [0.23, 0.205, 0.165], b: [0.20, 0.020, 0.021], hair: [0.075, 0.042, 0.022], leather: [0.080, 0.036, 0.018], fur: [0.115, 0.085, 0.065], metal: [0.46, 0.44, 0.42], scale: 1.03 }),
+  P({ body: 'gown', sleeve: 0, wear: [], skin: [0.40, 0.225, 0.13], a: [0.150, 0.034, 0.040], b: [0.055, 0.060, 0.090], hair: [0.05, 0.03, 0.02], leather: [0.110, 0.050, 0.024], scale: 0.96 }),
+  P({ body: 'coat', sleeve: 1, wear: ARMOUR, skin: [0.175, 0.086, 0.048], a: [0.215, 0.080, 0.022], b: [0.44, 0.25, 0.055], hair: [0.030, 0.022, 0.018], leather: [0.098, 0.044, 0.021], fur: [0.21, 0.145, 0.09] }),
+  P({ body: 'stout', sleeve: 1, wear: [...ARMOUR, 'mantle'], skin: [0.52, 0.32, 0.235], a: [0.085, 0.040, 0.075], b: [0.36, 0.24, 0.09], hair: [0.30, 0.255, 0.205], leather: [0.110, 0.046, 0.021], fur: [0.225, 0.185, 0.145], scale: 1.02 }),
+  P({ body: 'maiden', sleeve: 1, wear: [...ARMOUR, 'collar'], skin: [0.47, 0.29, 0.185], a: [0.050, 0.070, 0.150], b: [0.42, 0.41, 0.42], hair: [0.022, 0.016, 0.016], leather: [0.070, 0.040, 0.028], fur: [0.34, 0.32, 0.30], metal: [0.50, 0.50, 0.52], scale: 0.97 }),
+  P({ body: 'broad', sleeve: 1, wear: [...ARMOUR, 'mantle'], skin: [0.55, 0.34, 0.245], a: [0.085, 0.098, 0.040], b: [0.055, 0.105, 0.035], hair: [0.185, 0.062, 0.022], leather: [0.118, 0.053, 0.025], fur: [0.185, 0.125, 0.078], iris: [0.10, 0.13, 0.08] }),
+  P({ body: 'gown', sleeve: 0, wear: ['collar'], skin: [0.31, 0.165, 0.092], a: [0.075, 0.062, 0.066], b: [0.33, 0.115, 0.095], hair: [0.34, 0.33, 0.33], leather: [0.100, 0.046, 0.024], fur: [0.20, 0.17, 0.15], metal: [0.50, 0.50, 0.52], scale: 0.94 }),
 ].map((c, i) => ({ ...c, head: `p${i}`, cuff: [0.084, 0.064, 0.068][c.sleeve], ...FACES[i], extra: EXTRA[i], pal: new Float32Array([...c.skin, ...c.a, ...c.b, ...c.hair, ...c.metal, ...c.leather, ...c.teeth, ...c.fur]), iris: new Float32Array(c.iris), pattern: c.pattern && new Float32Array(c.pattern) }));
 export { add, sub, mul, dot, cross, unit, clamp, ease, lerp, flat, turn, qr, qm, near };

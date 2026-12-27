@@ -10,6 +10,7 @@ int start() { parts.clear(); people(); props(); decor(); return parts.size(); }
 const char *group(int i) { return parts[i].group.c_str(); }
 int mat(int i) { return parts[i].mat; }
 int tris(int i) { return parts[i].tris; }
+int tuft(int i) { return parts[i].tuft; }
 void drop(void *p) { free(p); }
 int build(int id, float **ov, int *onv, int **of, int *onf) {
   const Part &P = parts[id]; const float h = P.h; const int B = 12;

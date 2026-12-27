@@ -1,9 +1,10 @@
 """Sculptures and stonework -> public/3d/hall.bin + hall.json.
 
     g++ -O3 -march=native -ffast-math -fopenmp -shared -fPIC -std=c++17 -o hall.so *.cpp && python3 bake.py hall.so
-Needs numpy and pyfqmr. Takes a few minutes; nothing here runs in the game."""
+Needs numpy, scipy and pyfqmr. Takes a few minutes; nothing here runs in the game. The faces come from heads.py."""
 import ctypes, json, sys, os, time
 import numpy as np, pyfqmr
+import heads
 
 L = ctypes.CDLL(os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else 'hall.so'))
 L.group.restype = ctypes.c_char_p; L.drop.argtypes = [ctypes.c_void_p]
@@ -12,7 +13,38 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../public/3d'
 S, E, W = np.array([.182, 1.235, -.012]), np.array([.250, .985, .118]), np.array([.196, 1.000, .362])
 fwd = (W - E) / np.linalg.norm(W - E); side = np.cross([0, 1, 0], fwd); side /= np.linalg.norm(side); up = np.cross(fwd, side)
 
+FACES, ABOUT, GRIDS = heads.everyone(); GRIDS = np.ascontiguousarray(GRIDS, np.float32)
+MARKS = np.array([[a['eye'], a['seam'], a['lip'], a['nose'][1], a['nose'][2], a['chin'], a['top'], a['wide']] for a in ABOUT], np.float32)
+def begin(lib=L): lib.heads(GRIDS.ctypes.data_as(F), MARKS.ctypes.data_as(F)); return lib.start()
+
+# ---- loose hair and fur: thin tapered blades, rooted in the sculpture and lying the way it grows
+#        how many, how long, how wide, how far it stands off, how unruly
+TUFTS = {1: (2100, .040, .0092, .36, .30), 2: (300, .018, .0055, .50, .35), 3: (640, .026, .0050, .17, .20), 4: (560, .042, .0066, .07, .10), 5: (420, .052, .0070, .08, .11), 6: (480, .034, .0056, .05, .10)}
+def flow(kind, p, n):
+    x, y, z = p.T; o = np.zeros_like(p)
+    if kind == 1: o[:] = np.stack([x * 3.2, -np.ones_like(x), (z + .02) * 3.2], 1)
+    elif kind == 2: o[:] = -fwd * .9 + [0, -.25, 0]
+    elif kind == 3: top = (y > 1.428 - .068) & (np.abs(x) < .034); o[:] = np.stack([np.where(top, np.sign(x) * 1.3, x * 5), np.where(top, -.55, -1.), np.where(top, -.35, .12)], 1)
+    elif kind == 4: o[:] = np.stack([-x * 3.5, .12 - np.clip((-.02 - z) * 6, 0, 1.), -np.ones_like(x)], 1)
+    elif kind == 5: o[:] = np.stack([x * 1.5, -np.ones_like(x), 0 * x], 1)
+    else: o[:] = np.stack([x * 6, -.25 - 9 * np.clip(1.50 - y, 0, .15), -(z - .0) * 0 - .8], 1)
+    o -= n * (o * n).sum(1, keepdims=True); return o / np.maximum(np.linalg.norm(o, axis=1, keepdims=True), 1e-6)
+def tufts(p, kind, seed):
+    rng = np.random.default_rng(seed); many, L_, wide, lift, wild = TUFTS[kind]; v, f, n = p['v'].astype(float), p['f'], p['n'].astype(float); a, b, c = v[f[:, 0]], v[f[:, 1]], v[f[:, 2]]; area = np.linalg.norm(np.cross(b - a, c - a), axis=1) * np.clip(p['ao'][f].mean(1) - .12, 0, .5); many = int(many * min(1, area.sum() / {1: .10, 2: .010, 3: .018, 4: .025, 5: .030, 6: .025}[kind] * 2.2)) if area.sum() > 0 else 0
+    t = rng.choice(len(f), many, p=area / area.sum()); r = rng.dirichlet((1, 1, 1), many); at = np.einsum('ij,ijk->ik', r, v[f[t]]); m = np.einsum('ij,ijk->ik', r, n[f[t]]); m /= np.linalg.norm(m, axis=1, keepdims=True); src = f[t][np.arange(many), r.argmax(1)]
+    d = flow(kind, at, m) + rng.normal(size=(many, 3)) * wild; d -= m * (d * m).sum(1, keepdims=True); d /= np.linalg.norm(d, axis=1, keepdims=True); side_ = np.cross(d, m); size = L_ * rng.uniform(.55, 1.25, many) * (np.where((at[:, 1] > 1.428 - .068) & (np.abs(at[:, 0]) < .034), .42, 1) if kind == 3 else 1); w = wide * rng.uniform(.7, 1.25, many); drop = rng.uniform(.4, 1, many)
+    P, N, A, X, F_ = [], [], [], [], []; rows = ((0, 1.), (.38, .95), (.72, .60), (1, 0))
+    for s, k in rows:
+        c = at - m * .0035 * (1 - s) + d * (size * s)[:, None] + m * (size * lift * (s - .75 * drop * s * s) - (size * s) ** 2 * {3: 4., 4: 6.4, 5: 2., 6: 6.4}.get(kind, 0))[:, None] - np.array([0, 1, 0]) * (size * .16 * drop * s * s)[:, None]
+        for g in ((-1, 1) if k else (0,)): P.append(c + side_ * (w * k * .5 * g)[:, None]); q = m + side_ * .55 * g + d * .15 * (1 if s > .5 else 0); N.append(q / np.linalg.norm(q, axis=1, keepdims=True)); A.append(np.clip(p['ao'][src] * (.55 + .65 * s) + .10 * s, 0, 1)); X.append(np.full(many, s * 100))
+    M_ = many; i = np.arange(M_)
+    for k in range(2): a, b, c, e = i + 2 * k * M_, i + (2 * k + 1) * M_, i + (2 * k + 2) * M_, i + (2 * k + 3) * M_; F_ += [np.stack([a, b, e], 1), np.stack([a, e, c], 1)]
+    F_.append(np.stack([i + 4 * M_, i + 5 * M_, i + 6 * M_], 1)); sk = np.tile(p['skin'][src], (7, 1)); sk[:, 3] = np.concatenate(X); return dict(v=np.concatenate(P).astype(np.float32), n=np.concatenate(N).astype(np.float32), ao=np.concatenate(A).astype(np.float32), skin=sk.astype(np.uint8), mat=np.full(7 * M_, p['mat'][0], np.uint8), f=np.concatenate(F_).astype(np.int32))
+
 def sculpt(i):
+    if L.tris(i) < 0: # a face, ready made: only its shelter is worked out here
+        h = FACES[int(L.group(i).decode()[1:])]; v = (h['v'] + heads.HC).astype(np.float32); n = len(v); ao, a, b = np.zeros(n, np.float32), np.zeros((n, 3), np.float32), np.zeros((n, 4), np.uint8); L.finish(i, v.ctypes.data_as(F), n, a.ctypes.data_as(F), ao.ctypes.data_as(F), b.ctypes.data_as(B))
+        ao = np.where((h['mat'] == 14) | (h['mat'] == 39), .75, np.where(h['mat'] == 3, .8, ao)).astype(np.float32); return L.group(i).decode(), dict(v=v, n=h['n'].astype(np.float32), ao=ao, skin=h['skin'], mat=h['mat'], f=h['f'].astype(np.int32))
     pv, nv, pf, nf = F(), ctypes.c_int(), I(), ctypes.c_int()
     L.build(i, ctypes.byref(pv), ctypes.byref(nv), ctypes.byref(pf), ctypes.byref(nf))
     v = np.ctypeslib.as_array(pv, (nv.value, 3)).astype(np.float64).copy(); f = np.ctypeslib.as_array(pf, (nf.value, 3)).copy(); L.drop(pv); L.drop(pf)
@@ -26,7 +58,7 @@ def sculpt(i):
     # seams in the sculpture can leave a face pointing backwards; drop slivers
     a, b, c = v[f[:, 0]], v[f[:, 1]], v[f[:, 2]]; fn = np.cross(b - a, c - a); keep = np.linalg.norm(fn, axis=1) > 1e-10; f, fn = f[keep], fn[keep]
     if (np.einsum('ij,ij->i', fn, nrm[f[:, 0]]) < 0).mean() > .5: f = f[:, ::-1]
-    return g, dict(v=v, n=nrm, ao=ao, skin=skin, mat=np.full(n, L.mat(i), np.uint8), f=f)
+    p = dict(v=v, n=nrm, ao=ao, skin=skin, mat=np.full(n, L.mat(i), np.uint8), f=f); return g, join([p, tufts(p, L.tuft(i), i)]) if L.tuft(i) else p
 
 def join(parts):
     o, base = {k: [] for k in ('v', 'n', 'ao', 'skin', 'mat', 'f')}, 0
@@ -195,7 +227,7 @@ def briar(seed=4):
 
 if __name__ == '__main__':
     t0 = time.time(); only = os.environ.get('ONLY', '').split(',') if os.environ.get('ONLY') else None
-    cache = os.environ.get('CACHE'); n = L.start(); groups = {}
+    cache = os.environ.get('CACHE'); n = begin(); groups = {}
     for i in range(n):
         g = L.group(i).decode()
         key = cache and os.path.join(cache, f'{i}_{g}.npy')
@@ -205,11 +237,11 @@ if __name__ == '__main__':
             if key: np.save(key, p, allow_pickle=True)
         groups.setdefault(g, []).append(p)
     groups = {g: join(p) for g, p in groups.items()}
-    h = groups['hand']; h['v'] = (W + h['v'][:, :1] * side + h['v'][:, 1:2] * up + h['v'][:, 2:] * fwd).astype(np.float32); h['n'] = (h['n'][:, :1] * side + h['n'][:, 1:2] * up + h['n'][:, 2:] * fwd).astype(np.float32)
+    for h in (groups['hand'], groups['glove']): h['v'] = (W + h['v'][:, :1] * side + h['v'][:, 1:2] * up + h['v'][:, 2:] * fwd).astype(np.float32); h['n'] = (h['n'][:, :1] * side + h['n'][:, 1:2] * up + h['n'][:, 2:] * fwd).astype(np.float32)
     for g in list(groups):
         p = groups[g]
-        if g == 'hand' or g.startswith('sleeve'): groups[g + 'R'] = mirrored(p)
-        elif g in ('robe', 'gown', 'broad', 'coat', 'stout', 'cloak') or g[1:].isdigit():
+        if g in ('hand', 'glove', 'pauldron') or g.startswith('sleeve'): groups[g + 'R'] = mirrored(p)
+        elif g in ('robe', 'gown', 'maiden', 'broad', 'coat', 'stout', 'cloak', 'collar', 'mantle') or g[1:].isdigit():
             for k in (0, 1): p['skin'][:, k] = np.where(p['skin'][:, k] >= 64, p['skin'][:, k] - 64 + 9, p['skin'][:, k])
     groups.update(stonework())
     blob, index, meta = [], [], {}

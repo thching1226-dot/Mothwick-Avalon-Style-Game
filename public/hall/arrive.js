@@ -6,7 +6,7 @@
 
 import { PACE_LENGTH, SEAT, THINGS, clamp, ease, flat, lerp, near, sub, unit } from '/hall/people.js';
 
-const GAP = 0.52, BEHIND = 0.93, TIP = 0.17; // how far back the chair is set down; how far behind it its owner walks; how far it is tipped
+const GAP = 0.52, BEHIND = 0.945, TIP = 0.17; // how far back the chair is set down; how far behind it its owner walks; how far it is tipped
 const PUSH = 1.18, ROUND = 0.95; // metres a second, with a chair and without
 const polar = (a, r) => [Math.sin(a) * r, -Math.cos(a) * r];
 const curve = (P, u) => { const v = 1 - u, k = [v * v * v, 3 * v * v * u, 3 * v * u * u, u * u * u]; return [0, 1].map((i) => k[0] * P[0][i] + k[1] * P[1][i] + k[2] * P[2][i] + k[3] * P[3][i]); };
@@ -58,7 +58,7 @@ export class Arrival {
     else if (this.stage === 'sit') { p.rise.to = 0; this.back = ease(0.18, 0.9, p.rise.x); this.place(); if (p.rise.x < 0.5) p.roams = false; if (p.rise.x < 0.02 && this.t - this.since > 1.2) { next('settle'); p.drop('sword'); this.play('creak', { gain: 0.22 }); } }
     else if (this.stage === 'settle') { this.back = 0; this.place(); const s = this.t - this.since; if (s > 0.75 && !this.cup && !p.busy(1)) { this.cup = true; p.start('cup', 'fetch'); } if (this.cup) p.cupFade = Math.min(1, p.cupFade + h * 5); if (s > 2.6 && !p.busy(1) && !p.busy(0)) { this.stage = 'done'; p.chairAt = null; p.gait = null; p.cupFade = 1; } }
     // the sword rides at the shoulder on the way in, well clear of the chair, and comes round to the front as they sit
-    const j = p.hands[0].job; if (j?.name === 'sword' && j.stage === 'hold') { const k = this.stage === 'settle' ? 1 : this.stage === 'sit' ? ease(0.75, 0.1, p.rise.x) : 0, H = THINGS.sword.hold; j.at = { p: lerp(CARRY.p, H.p, k), q: near(CARRY.q, H.q, k) }; }
+    const j = p.hands[0].job; if (j?.name === 'sword' && j.stage === 'hold') { const k = this.stage === 'settle' ? 1 : this.stage === 'sit' ? ease(0.75, 0.1, p.rise.x) : 0, H = THINGS.sword.hold, o = p.extra?.out ?? 0; /* a thick fur holds it further off */ j.at = { p: lerp([CARRY.p[0] + o * 0.8, CARRY.p[1], CARRY.p[2] + o * 0.7], [H.p[0], H.p[1], H.p[2] + o], k), q: near(CARRY.q, H.q, k) }; }
     this.speed = v; p.gait && (p.gait.t += (v * h) / PACE_LENGTH, p.gait.k += (clamp(v / 1.0) - p.gait.k) * (1 - Math.exp(-h * 9)));
   }
   // What the hands and the back are doing meanwhile. h: how long since the last look.
