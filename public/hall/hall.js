@@ -8,7 +8,7 @@
 import { mat } from '/gl.js';
 import { Flame, fracture, seeded } from '/physics.js';
 import { BONES, CAST, HANDS, LAMP, Muscle, Person, RING, SEAT, THINGS, TOP, TORCHES, add, clamp, cross, dice, dot, ease, mul, qm, qr, say, sub, turn, unit } from '/hall/people.js';
-import { Arrival } from '/hall/arrive.js';
+import { Arrival, EVERY, LASTS, lay, mayCome, shuffle } from '/hall/arrive.js';
 import { batParts, batPose } from '/bats.js';
 import { Wind } from '/hall/wind.js';
 
@@ -115,15 +115,16 @@ export class Hall {
   // S: the room as the server describes it. told: may the result of tonight's window be shown yet?
   show(S, opts = {}) {
     this.S = S; this.opts = opts; if (!this.ready) return;
-    const g = S.game, ids = (g ? g.seats : S.players.map((p) => p.id)), first = !this.key;
-    // chairs follow the number of people, so the circle is always even
-    const n = ids.length, gap = n > 1 ? Math.min((30 * Math.PI) / 180, (180 * Math.PI) / 180 / (n - 1)) : 0;
-    const used = new Set(); for (const [id, p] of this.people) if (ids.includes(id)) used.add(p.cast); else if (!p.leaving) { p.leaving = true; }
-    ids.forEach((id, i) => {
-      let p = this.people.get(id); const a = (i - (n - 1) / 2) * gap;
-      if (!p) { const row = [...Array(11).keys()].find((r) => ![...this.people.values()].some((q) => q.row === r)) ?? 0; const face = S.faces?.[id] ?? S.players.find((q) => q.id === id)?.face, cast = face != null && !used.has(face) ? face : [...Array(10).keys()].find((c) => !used.has(c)) ?? i % 10; p = new Person(this.meta.arm, row, this.gfx.bones, cast); p.cast = cast; used.add(p.cast); p.c = CAST[p.cast]; p.extra = p.c.extra; p.cuff = p.c.cuff; p.lips = p.c.lips; p.fade = 1; p.id = id; p.angleTo = p.angleNow = a; p.sit(a, SEAT); this.people.set(id, p); const came = (S.players.find((q) => q.id === id)?.came ?? (first ? 1e9 : 0)) / 1000; if (!g && came < 11) this.arrive(p, came); }
-      p.leaving = false; p.angleTo = a; p.order = i; p.reach = Math.max(gap, 0.35);
-    });
+    const g = S.game, ids = g ? g.seats : [...S.players].sort((a, b) => (a.place ?? 0) - (b.place ?? 0)).map((p) => p.id), first = !this.key;
+    const used = new Set(); for (const [id, p] of this.people) if (ids.includes(id)) used.add(p.cast); else if (!p.leaving) { p.leaving = true; this.room = this.time + 0.6; }
+    const fresh = []; for (const q of g ? ids.map((id) => ({ id, ...S.players.find((x) => x.id === id) })) : S.players) { // in the order they joined
+      const id = q.id; if (this.people.has(id)) continue; const face = S.faces?.[id] ?? q.face, cast = face != null && !used.has(face) ? face : [...Array(10).keys()].find((c) => !used.has(c)) ?? 0, all = [...this.people.values()];
+      let row = [...Array(11).keys()].find((r) => !all.some((x) => x.row === r)); if (row === undefined) { const last = all.filter((x) => x.leaving).sort((a, b) => a.fade - b.fade)[0] ?? all[0]; row = last.row; this.people.delete(last.id); } // no room left for someone's goodbye
+      const p = new Person(this.meta.arm, row, this.gfx.bones, cast), age = (q.came ?? (first ? 1e9 : 0)) / 1000; Object.assign(p, { cast, id, c: CAST[cast], fade: 1, angleNow: 0, came: this.time - age, side: (q.place ?? 0) < 0 ? -1 : 1 }); p.extra = p.c.extra; p.cuff = p.c.cuff; p.lips = p.c.lips; used.add(cast);
+      // one after another, at each end of the table
+      const ahead = Math.max(-1e9, ...all.filter((x) => x.side === p.side && !x.leaving).map((x) => x.from)); p.from = Math.max(p.came, ahead + EVERY); if (g || this.time - p.from > LASTS) p.from = Math.min(p.from, this.time - LASTS); this.people.set(id, p); fresh.push(p);
+    }
+    const seats = ids.map((id) => this.people.get(id)); for (const p of seats) p.leaving = false; this.seat(seats, fresh, !!g);
     const key = !g ? 'lobby' : `${g.phase}:${g.window}:${g.windows[g.window].proposals.length}`, was = this.key; this.key = key; this.g = g; if (key !== was) { this.phase0 = this.time - Math.min(opts.elapsed ?? 0, first ? 1e6 : 3); this.plan = null; for (const p of this.people.values()) p.plan = null; }
     if (!g) { if (was !== 'lobby') { this.clean(first); this.moonWin = 2; this.moonUp.to = 1; this.moonFor = null; if (first) this.moonUp.x = 1; } this.stage('lobby'); return this.settle(ids); }
     if (first || was === 'lobby' || was?.startsWith('end')) this.clean(true);
@@ -133,10 +134,23 @@ export class Hall {
     if (g.phase === 'propose') { const before = this.picks ?? []; for (const id of g.picks) if (!before.includes(id)) this.chosen(id); this.picks = [...g.picks]; } else if (g.phase !== 'vote') this.picks = [];
     this.settle(ids);
   }
-  // They come in at the end of the table where the empty place is, one after another. came: seconds since they joined.
-  arrive(p, came) {
-    const busy = [...this.people.values()].map((q) => q.arrival).filter(Boolean), last = Math.max(-9, ...busy.map((a) => a.t)), wait = Math.max(0, busy.length ? 1.5 - last : 0), pan = Math.sin(p.angleTo) * 0.6;
-    p.arrival = new Arrival(p, { side: p.angleTo < -0.01 ? -1 : 1, wait: Math.max(0, wait - came), play: (n, o) => this.play(n, { pan, ...o }) }); for (let t = 0; t < came - 0.2; t += 1 / 20) { p.arrival.step(1 / 20); p.arrival.direct(); p.update(1 / 20); }
+  // Who sits where, and who is still on the way. A page that opens in the middle of it all goes over the last few seconds first, so that
+  // it shows everybody just where they are on every other screen.
+  seat(seats, fresh, game) {
+    const now = this.time, coming = fresh.filter((p) => now - p.from < LASTS), begin = Math.min(now, ...coming.map((p) => p.from)), there = (t) => seats.filter((p) => p.came <= t + 1e-6 || !fresh.includes(p));
+    for (const p of coming) { p.waits = true; p.arrival = new Arrival(p, { side: p.side, play: (n, o) => this.time >= now && this.play(n, { pan: Math.sin(p.angleNow) * 0.6, ...o }) }); }
+    if (fresh.length < seats.length) { lay(seats, game); for (const p of coming) if (now > p.from) { p.angleNow = p.angleTo; p.waits = false; for (let t = p.from; t < now; t += 0.05) p.arrival.step(Math.min(0.05, now - t)); } }
+    else if (coming.length) { lay(there(begin), false); for (const p of seats) p.angleNow = p.angleTo ?? 0; for (let t = begin; t < now; t += 0.05) { const list = there(t); lay(list, false); this.crowd(list, Math.min(0.05, now - t), t, 1); for (const p of coming) if (!p.waits && p.arrival) { p.arrival.direct(); p.update(0.05); } } }
+    lay(seats, game); for (const p of fresh) { if (p.arrival) continue; p.angleNow = p.angleTo; p.sit(p.angleNow, SEAT); }
+  }
+  // Making room and walking in, h seconds of it.
+  crowd(list, h, t, hurry) {
+    shuffle(list, h, t, t < (this.room ?? 0));
+    list.forEach((p, i) => {
+      if (p.waits && !this.g) { if (t >= p.from && mayCome(list, i, t)) { p.waits = false; p.from = t; } }
+      else if (p.waits && this.g) { const q = list[i - p.side]; if (!q?.waits && !(q?.arrival && /in|set|round/.test(q.arrival.stage))) { p.waits = false; p.arrival = null; p.fade = 0; p.chairAt = p.gait = null; p.roams = false; p.cupFade = 1; p.rise.x = p.rise.to = 0; p.hands.forEach((H) => (H.job = null)); p.settled(); p.sit(p.angleNow, SEAT); } } // the game has begun: whoever was still outside is simply there
+      if (p.waits) p.fade = 0; else p.arrival?.step(h, hurry);
+    });
   }
   // Clear the table for another room.
   reset() { this.people.clear(); this.bats = []; this.key = this.S = this.g = null; this.framed = false; this.talks = []; this.plan = null; this.focus = null; this.shards = null; this.moonFor = null; }
@@ -258,12 +272,25 @@ export class Hall {
       const r = this.plan.r, from = lane.free, main = lane === this.plan.lanes[0], live = this.plan.lanes.filter((l) => l !== lane && l.talk && l.talk.until > from).flatMap((l) => [l.talk.p, l.talk.to]), open = all.filter((p) => !live.includes(p)), one = (list) => list[Math.floor(r() * list.length)];
       if (open.length < 2) { lane.free = from + 0.6; continue; }
       const lead = g && this.who(g.leader), p = main && ph === 'propose' && open.includes(lead) && r() < 0.5 ? lead : one(open), rest = open.filter((q) => q !== p), close = rest.filter((q) => Math.abs(q.order - p.order) <= 2), to = main || !close.length ? one(rest) : one(close), length = 2.2 + r() * 3.6, seed = Math.floor(r() * 1e9), k = { p, to, from, until: from + length, main, loud: main ? 1 : 0.65, seed, laugh: r() < (ph === 'end' ? 0.4 : 0.16) && /lobby|propose|end/.test(ph), acts: [] };
-      for (let t = 0.25; t < length - 0.5; t += 0.8 + r() * 1.0) k.acts.push({ t: from + t, s: r(), side: r() < 0.5 ? 0 : 1, a: r() });
+      // People talk with one hand, mostly the right, and keep to one way of doing it: up, held while the point is made, and down to rest. Now and then both.
+      const side = r() < 0.78 ? 1 : 0, way = r(), plain = way < 0.62 ? 0 : way < 0.8 ? 1 : 2; for (let t = 0.3 + r() * 0.5, i = 0; t < length - 0.7; i++) { const holds = 0.75 + r() * 0.7, s = r(), a = r(), next = t + holds + 0.7 + r() * 0.9; k.acts.push({ t: from + t, s, side, a, plain, i }); if (next > length - 0.7 || r() < 0.65) k.acts.push({ t: from + Math.min(t + holds, length - 0.1), side, rest: true }); t = next; }
       lane.talk = k; lane.free = k.until + 0.2 + r() * 0.7; if (k.until > T) { this.talks.push(k); if (p.talk) p.hush(); p.talk = k; p.speak(say(seed, length), k.loud); p.saidAt = p.t - (T - from); }
     }
     for (const k of this.talks) while (k.acts.length && k.acts[0].t <= T) {
-      const { s, side, a } = k.acts.shift(), p = k.p; if (!p.free) continue; const pick1 = (l) => l[Math.floor(a * l.length)]; p.beatSide = side; p.shrugTo = 0;
-      if (s < 0.44) p.hand(side, pick1(['beat', 'beat2']), 8.5); else if (s < 0.58) p.both('open', 'open', 7.5); else if (s < 0.67) { p.both('shrug', 'shrug', 8); p.shrugTo = 0.7; } else if (s < 0.79) p.beatSide = p.point(k.to.world([0, 1.3, 0.1])); else if (s < 0.87) p.hand(side, 'heart', 7); else p.both(pick1(['table', 'clasp']), pick1(['table2', 'clasp']), 6); }
+      const { s, side, a, plain, i, rest } = k.acts.shift(), p = k.p; if (!p.free) continue; p.shrugTo = 0;
+      if (rest) { const up = p.beatSide ?? side; p.hand(up, up ? 'table2' : 'table', 5.5); if (p.bothUp) p.hand(1 - up, up ? 'table' : 'table2', 5.5); p.bothUp = false; continue; }
+      p.beatSide = side;
+      if (s < 0.12 && !p.bothUp) p.beatSide = p.point(k.to.world([0, 1.3, 0.1]));
+      else if (s < 0.2) p.hand(side, 'heart', 6);
+      else if (plain === 0) p.hand(side, (i + (a < 0.5 ? 1 : 0)) % 2 ? 'beat' : 'beat2', 7.5);
+      else if (plain === 1) p.hand(side, 'open', 7);
+      else { p.bothUp = true; if (s < 0.45) { p.both('shrug', 'shrug', 7); p.shrugTo = 0.7; } else p.both('open', 'open', 7); }
+    }
+  }
+  // Down with your hands over your head: you look straight ahead, the hands go up, then the head goes down under them; and it stays down until they have let go.
+  tuck(p) {
+    const F = p.fright, t = this.time, on = F && F.kind < 2 && !p.arrival && p.cowers, off = on ? ease(0.6, 0.2, t - F.until) : 0; p.tucked = on ? ease(0, 0.12, t - F.from) * off : 0; if (!on || F.kind) return;
+    const under = ease(0.12, 0.5, t - F.from) * off; p.leanTo = Math.max(p.leanTo, 0.07 + 0.29 * under); p.bow = Math.max(p.bow, 0.34 * under);
   }
   // What this one is up to, given only what everyone can see.
   direct(p) {
@@ -278,21 +305,22 @@ export class Hall {
     const strikes = ph === 'strike' && waits; if (strikes) { if (!p.busy(0)) p.take('hammer'); } else p.drop('hammer', 1.4);
     const reads = ph === 'reveal' && waits; if (reads) { p.drop('cup', 1.8); if (!p.busy(1) && this.since() > 0.5 + p.order * 0.12) p.take('card'); } else p.drop('card', 1.25);
     if (sipping && (carries || /vote|night|strike|lantern/.test(ph))) p.drop('cup', 1.8);
-    const F = p.fright; if (F && t > F.until + 1.6) p.fright = null; if (F && t > F.from && t < F.until && !p.arrival) { // bats
-      p.mood = 'shock'; p.drop('cup', 2); p.drop('card', 2); const free = (s) => !p.busy(s), a = F.side, b = 1 - a, beat = Math.sin((t - F.from) * 8.5 + p.seed);
-      if (guard) { p.rise.to = /^night/.test(ph) ? 1 : 0; if (free(1)) p.hand(1, 'shield', 14); p.leanTo = 0.16; p.bow = 0.12; p.twistTo = 0.12; return; }
-      if (F.kind === 0) { for (const s of [0, 1]) if (free(s)) p.hand(s, 'cover', 11); p.leanTo = 0.36; p.bow = 0.34; p.shrugTo = 0.9; } // down, with both hands over the head
-      else if (F.kind === 1) { if (free(a)) p.hand(a, 'shield', 13); if (free(b)) p.hand(b, 'cover', 10); p.leanTo = 0.20; p.twistTo = a ? 0.16 : -0.16; p.tiltTo = a ? -0.08 : 0.08; p.gape = 0.45; } // turned away behind an arm
-      else { if (free(a)) p.hand(a, beat > 0 ? 'swat' : 'swat2', 13); if (free(b)) p.hand(b, 'fist', 10); p.leanTo = -0.05; p.gape = 0.6; p.twistTo = 0.06 * beat; } // batting them off
+    const F = shines ? null : p.fright; /* whoever holds up the lantern stands firm */ if (!F || t < F.from) p.cowers = false; if (F && t > F.until + 1.6) p.fright = null; if (F && t > F.from && t < F.until && !p.arrival) { // bats
+      p.mood = 'shock'; p.drop('cup', 2); p.drop('card', 2); const free = (s) => !p.busy(s), a = F.side, b = 1 - a, beat = Math.sin((t - F.from) * 7 + p.seed);
+      if (guard) { p.rise.to = /^night/.test(ph) ? 1 : 0; if (free(1)) p.hand(1, 'shield', 11.5); p.leanTo = 0.16; p.bow = 0.12; p.twistTo = 0.12; return; }
+      p.cowers = true; if (F.kind === 0) { for (const s of [0, 1]) if (free(s)) p.hand(s, 'cover', 11); p.shrugTo = 0.9; } // down, with both hands over the head: see tuck()
+      else if (F.kind === 1) { if (free(a)) p.hand(a, 'shield', 11.5); if (free(b)) p.hand(b, 'cover', 10); p.leanTo = 0.20; p.twistTo = a ? 0.16 : -0.16; p.tiltTo = a ? -0.08 : 0.08; p.gape = 0.45; } // turned away behind an arm
+      else { if (free(a)) p.hand(a, beat > 0 ? 'swat' : 'swat2', 11.5); if (free(b)) p.hand(b, 'fist', 10); p.leanTo = -0.05; p.gape = 0.6; p.twistTo = 0.06 * beat; } // batting them off
       return; }
+    if (F && t >= F.until && on && !F.over) { F.over = true; for (const k of [0, 1]) if (!p.busy(k)) p.hand(k, k ? 'table2' : 'table', 6); } // whoever is speaking takes their hands down too
     if (F && t >= F.until && !guard && !on && !/^vote/.test(ph)) { p.mood = 'worried'; if (!p.busy(1)) p.hand(1, 'heart', 6); if (!p.busy(0)) p.hand(0, 'table', 6); p.leanTo = 0.04; return; } // getting their breath back
-    if (g && p.stun > t) { p.hand(1, 'shield', 15); if (!guard) p.hand(0, 'shield', 15); p.leanTo = -0.06; p.mood = 'shock'; p.gape = 0.5; return; }
+    if (g && p.stun > t) { p.hand(1, 'shield', 12); if (!guard) p.hand(0, 'shield', 12); p.leanTo = -0.06; p.mood = 'shock'; p.gape = 0.5; return; }
     if (ph === 'reveal') { if (reads) { p.hand(0, p.busy(1) ? 'hide' : 'table', 7); p.bow = p.has('card') ? 0.24 : 0; p.mood = 'think'; p.leanTo = 0.1; } else this.idle(p, 'calm'); return; }
-    if (ph === 'vote') { p.mood = waits ? 'think' : 'calm'; if (waits) { const k = Math.floor(p.seed) % 3; p.hand(0, k ? 'table' : 'chin', 6); p.hand(1, k ? 'chin' : 'table2', 6); p.leanTo = 0.12; p.rollTo = 0.07 * (k - 1); } else { p.hand(1, 'fist', 11); p.hand(0, 'table', 8); } return; }
+    if (ph === 'vote') { p.mood = waits ? 'think' : 'calm'; if (waits) { const k = Math.floor(p.seed) % 3; p.hand(0, k ? 'table' : 'chin', 6); p.hand(1, k ? 'chin' : 'table2', 6); p.leanTo = 0.12; p.rollTo = 0.07 * (k - 1); } else { p.hand(1, 'fist', 8); p.hand(0, 'table', 8); } return; }
     if (ph === 'voteResult') {
       const v = this.votes?.[id], up = this.shown?.has(id), after = this.sigh ?? 0, past = after > p.phaseAt && t > after + p.order * 0.05;
       if (up && this.votes && !past) this.votes_(p, v, t);
-      else if (!past && !this.sigh) { p.hand(1, 'fist', 11); p.hand(0, 'table', 8); } else { this.idle(p, 'worried'); } return; }
+      else if (!past && !this.sigh) { p.hand(1, 'fist', 8); p.hand(0, 'table', 8); } else { this.idle(p, 'worried'); } return; }
     if (/^night/.test(ph)) {
       const told = ph === 'nightResult' && (this.glad > p.phaseAt && t > this.glad), broke = ph === 'nightResult' && this.wins[g.window].broken;
       if (guard) { p.rise.to = 1; p.hand(1, 'heart', 6); p.leanTo = 0.05; if (ph === 'night') p.bow = waits ? 0.22 : 0.05; p.mood = told ? 'glad' : broke ? 'sad' : 'worried'; } else { const k = Math.floor(p.seed * 3) % 4; if (told) this.idle(p, 'glad'); else { p.both(['clasp', 'pray', 'table', 'fold'][k], ['clasp', 'pray', 'cheek', 'fold2'][k], 5); p.leanTo = 0.05; p.mood = broke ? 'sad' : 'wary'; } } return; }
@@ -300,7 +328,7 @@ export class Hall {
       const last = g.lantern.lights.at(-1); if (carries) {
         // First, who shall it be? The lantern stands lit in front of you and you think it over. Then you get up with it and hold it out towards them.
         const j = p.hands[1].job, lifts = j?.name === 'lantern' && /lift|hold/.test(j.stage); p.mood = 'think'; if (ph === 'lantern') { p.hand(0, 'cheek', 6); p.hand(1, 'table', 6); p.leanTo = 0.12; return; }
-        p.hand(0, lifts ? 'hang' : 'table', 6); if (lifts) { p.rise.to = 1; p.leanTo = 0.10; const q = this.who(last.on); if (q) { const d = p.local(q.world([0, 1.3, 0.1])), whole = Math.atan2(d[0], Math.max(d[2], 0.05)), a = clamp(whole, -0.95, 0.12), to = [-0.17 + 0.41 * Math.sin(a), 1.22 - RING, 0.07 + 0.41 * Math.cos(a)], room = Math.max(0.2, (SEAT - to[2]) * Math.tan(p.reach / 2) - 0.12); to[0] = clamp(to[0], -room, room); p.twistTo = clamp(whole * 0.2, -0.16, 0.16); /* past the middle it is the body that turns, not the wrist */ j.at ??= { p: [...j.T.hold.p], q: [0, 0, 0, 1] }; j.at.p = j.at.p.map((v, i) => v + (to[i] - v) * 0.045); } } return; }
+        p.hand(0, lifts ? 'hang' : 'table', 6); if (lifts) { p.rise.to = 1; p.leanTo = 0.10; const q = this.who(last.on); if (q) { const d = p.local(q.world([0, 1.3, 0.1])), whole = Math.atan2(d[0], Math.max(d[2], 0.05)), a = clamp(whole, -0.95, 0.12), to = [-0.17 + 0.41 * Math.sin(a), 1.24 - RING, 0.07 + 0.41 * Math.cos(a)], room = Math.max(0.2, (SEAT - to[2]) * Math.tan(p.reach / 2) - 0.12); to[0] = clamp(to[0], -room, room); p.twistTo = clamp(whole * 0.2, -0.16, 0.16); /* past the middle it is the body that turns, not the wrist */ j.at ??= { p: [...j.T.hold.p], q: [0, 0, 0, 1] }; j.at.p = j.at.p.map((v, i) => v + (to[i] - v) * 0.045); } } return; }
       if (ph === 'lit' && id === last.on) { p.hand(1, 'mouth', 7); p.hand(0, 'table', 7); p.leanTo = -0.02; p.mood = 'worried'; return; } }
     if (ph === 'strike') { if (strikes) { p.hand(1, 'table', 7); p.leanTo = 0.15; p.mood = 'stern'; return; } if (g.shownThorns?.includes(id)) { p.leanTo = 0.15; p.bow = 0.08; p.mood = 'stern'; if (on) p.free = true; else p.both('clasp', 'clasp', 5); return; } p.free = true; if (!on) this.idle(p, 'worried'); p.mood = 'worried'; return; }
     if (ph === 'end') { const won = (g.winner === 'vigil') === !['thorn', 'breaker', 'forger', 'shroud', 'splinter'].includes(g.roles?.[id]); if (won) { if (!p.busy(1) && this.since() > 0.3 + p.order * 0.07) p.take('cup', 'toast'); p.hand(0, (Math.floor(p.seed) % 2) ? 'open' : 'table', 5); p.mood = 'glad'; p.leanTo = 0.02; if (Math.sin(t * 0.7 + p.seed) > 0.6) p.laughs = t + 0.2; return; } p.drop('cup', 1.5); p.both('table', 'brow', 4); p.bow = 0.26; p.leanTo = 0.15; p.mood = 'sad'; return; }
@@ -322,12 +350,13 @@ export class Hall {
     else if (w.k < 0.75 || bulky) { const x = s < 2.3 ? 0.075 * said(1.15, 0.55, 1.9) : 0; if (s < 2.6) p.hand(1, { ...HANDS.wave, p: add(HANDS.wave.p, [x, 0.012 * Math.abs(x) / 0.075, 0]), f: [-0.26 - x * 3.2, 0.12, 1] }, 8.5); else p.hand(1, 'table2', 5); }
     else { p.hand(0, 'fold', 5.5); p.hand(1, 'fold2', 5.5); p.leanTo = -0.03; }
   }
-  // Hands find something to do. Each person has a list of their own, the same on every screen.
+  // Hands find something to do, though not often: people at a table mostly leave them where they are. Each person has a list of their own,
+  // the same on every screen.
   idle(p, mood) {
-    p.free = true; if (mood && !p.talk && !(p.laughs > this.time)) p.mood = mood; const T = this.since(), late = this.phase === 'voteResult' ? 5 : 0; if (!p.plan) { const r = dice(`${this.S.code}${this.key}${p.id}`); p.plan = { r, at: late + r() * 0.4 }; }
-    if (T < p.plan.at) return; const r = p.plan.r; let act = null; for (let i = 0; i < 400 && p.plan.at <= T; i++) { act = [r(), r(), r()]; p.plan.at += act[0] < 0.2 ? 6.2 : 3.6 + act[2] * 6; }
-    if (act[0] < 0.2 && !/vote|night|strike/.test(this.phase) && !p.talk && !p.lantern) { if (p.take('cup', 'drink')) { p.hand(0, 'table', 5); p.hand(1, 'table', 5); return; } }
-    const [a, b] = [['table', 'table2'], ['table', 'table'], ['clasp', 'clasp'], ['table2', 'chin'], ['cheek', 'table'], ['fold', 'fold2'], ['clasp', 'clasp'], ['table', 'mouth'], ['table2', 'fist']][Math.floor(act[1] * 9)]; p.both(a, b, 4 + act[2] * 2);
+    p.free = true; if (mood && !p.talk && !(p.laughs > this.time)) p.mood = mood; const T = this.since(), late = this.phase === 'voteResult' ? 5 : 0; if (!p.plan) { const r = dice(`${this.S.code}${this.key}${p.id}`); p.plan = { r, at: late + r() * 1.6, n: 0 }; }
+    if (T < p.plan.at) return; const r = p.plan.r; let act = null, n = 0; for (let i = 0; i < 400 && p.plan.at <= T; i++) { act = [r(), r(), r()]; n = p.plan.n++; p.plan.at += n && act[0] < 0.26 ? 7 : 6 + act[2] * 8; }
+    if (n && act[0] < 0.26 && !/vote|night|strike/.test(this.phase) && !p.talk && !p.lantern) { if (p.take('cup', 'drink')) { p.hand(0, 'table', 5); p.hand(1, 'table', 5); return; } }
+    const calm = [['table', 'table2'], ['table2', 'table'], ['clasp', 'clasp'], ['table', 'table2']], [a, b] = n ? [...calm, ...calm, ['table2', 'chin'], ['cheek', 'table'], ['fold', 'fold2']][Math.floor(act[1] * 11)] : calm[Math.floor(act[1] * 4)]; p.both(a, b, 4 + act[2] * 1.5);
   }
   gaze(p) {
     const comer = this.order.find((q) => q.arrival && q !== p && q.fade > 0.3); // heads turn when somebody new walks in
@@ -357,10 +386,9 @@ export class Hall {
     for (const c of this.candles) { c.flame.tick(h, clamp(wind + 0.04 * Math.sin(t * 3 + c.tip[0] * 9), -1.25, 1.25)); if (!c.lit && c.smoke > t && Math.random() < h * 26) this.puffs.push({ p: [...c.tip], v: [wind * 0.35 + rnd(-0.02, 0.02), rnd(0.16, 0.26), rnd(-0.02, 0.02)], age: 0, life: rnd(2.2, 3.4), size: 0.016, k: Math.random() * 9, a: 0.75 * clamp((c.smoke - t) / 3) }); }
     for (const f of this.torchFlames) f.tick(h, clamp(wind * 0.7, -1, 1));
     if (this.startle && !this.startled) { this.startled = true; for (const p of this.people.values()) p.stun = t + 0.75 + ((p.order * 0.37) % 1) * 0.55; } if (!this.startle) this.startled = false;
-    this.keepStep(); this.chatter(); for (const p of [...this.people.values()]) {
-      if (p.leaving) { p.fade -= h * 1.6; if (p.fade <= 0) { this.people.delete(p.id); continue; } } else if (!p.arrival) p.fade = Math.min(1, p.fade + h * 1.1);
-      const off = p.angleTo - p.angleNow; if (Math.abs(off) > 1e-4) { const go = clamp(off * 3, -0.42, 0.42) * (0.45 + 0.55 * Math.sin(t * 5.2 + p.order) ** 2); p.angleNow += Math.abs(go * h) > Math.abs(off) ? off : go * h; if (!p.arrival) p.sit(p.angleNow, SEAT); } // shuffling along, a hitch of the chair at a time
-      if (p.arrival) { p.arrival.step(h, this.g ? 2.4 : 1); if (p.arrival.done) { p.arrival = null; p.nodAt = t; p.plan = null; } else p.arrival.direct(); } if (!p.arrival) this.direct(p); this.gaze(p); p.update(h); }
+    this.keepStep(); this.chatter(); this.crowd(this.order.filter((p) => this.people.has(p.id)), h, t, this.g ? 1.25 : 1); for (const p of [...this.people.values()]) {
+      if (p.leaving) { p.fade -= h * 1.6; if (p.fade <= 0) { this.people.delete(p.id); continue; } p.arrival?.step(h); } else if (!p.arrival) p.fade = Math.min(1, p.fade + h * 1.1);
+      if (p.waits) continue; if (p.arrival) { if (p.arrival.done) { p.arrival = null; p.nodAt = t; p.plan = null; } else p.arrival.direct(); } if (!p.arrival) this.direct(p); this.tuck(p); this.gaze(p); p.update(h); }
     this.own.at = [0, 1.3, -1]; this.own.update(h);
     this.wins.forEach((w, i) => { w.warm += ((w.warmTo ?? 0) - w.warm) * (1 - Math.exp(-h * 2.4)); w.flash *= Math.exp(-h * 1.1); if (w.growing && t > w.growing) { w.grow = Math.min(1, w.grow + h / 4.2); if (w.grow >= 1) w.growing = 0; } this.briars[i].grow = w.grow; });
     this.fall(h);
@@ -370,7 +398,7 @@ export class Hall {
   // Where your head turns.
   watchFrom(h) {
     const v = this.see, asp = this.w / this.h, f = this.focus, tall = asp < 1.05, lobby = this.phase === 'lobby', t = this.time; let look = [0, 1.36, -1.6], zoom = 1, share = 1; let eye = [0, 1.72, 2.5];
-    if (lobby) { eye = [0.35 * Math.sin(t * 0.05), 1.86, 2.75]; look = [1.1 * Math.sin(t * 0.071), 1.62, -3]; zoom = 1.12; const comer = [...this.people.values()].findLast((p) => p.arrival && p.fade > 0.1 && !/sit|settle/.test(p.arrival.stage)); if (comer) look[0] = clamp(comer.place[0] * 0.75, -2.4, 2.4) * clamp(this.w / this.h / 1.35, 0.4, 1); }
+    if (lobby) { eye = [0.35 * Math.sin(t * 0.05), 1.86, 2.75]; look = [1.1 * Math.sin(t * 0.071), 1.62, -3]; zoom = 1.12; const comers = [...this.people.values()].filter((p) => p.arrival && p.fade > 0.1 && !/sit|settle/.test(p.arrival.stage)); if (comers.length) look[0] = clamp(comers.reduce((x, p) => x + p.place[0], 0) / comers.length * 0.75, -2.4, 2.4) * clamp(this.w / this.h / 1.35, 0.4, 1); }
     if (f?.at) { look = f.at; zoom = f.zoom; eye = [0, 1.68, 2.34]; }
     if (f?.window != null) { const c = this.wins[f.window].centre; share = f.share; look = [mix(0, c[0], tall ? Math.max(share, 0.7) : share * 0.74), mix(1.5, 2.72, share), mix(-1.6, c[2], share)]; zoom = f.zoom; }
     if (f?.pair) { const [a, b] = f.pair.map((id) => this.who(id)); if (a && b) { look = [(a.place[0] + b.place[0]) * 0.36, 1.50, (a.place[2] + b.place[2]) * 0.36 - 0.6]; zoom = f.zoom; } }
@@ -415,7 +443,7 @@ export class Hall {
       const fade = (k, on) => (p[`${k}Fade`] = clamp((p[`${k}Fade`] ?? 0) + (on ? 0.03 : -0.03)));
       const lit = fade('lantern', p.lantern); if (lit > 0) {
         const o = p.held.lantern, [base, dn] = p.hangs, sw = p.swing; const lx = unit(cross(dn, [0, 0, 1])); show('lantern', at(base, lx, dn, cross(lx, dn), LAMP), { fade: Math.min(p.fade, lit) }); const L = add(base, mul(dn, 0.115 * LAMP)), fl = (1 + 0.06 * Math.sin(t * 13) + 0.04 * Math.sin(t * 29)) * lit, strong = o.out ? 0.56 : this.phase === 'lantern' ? 0.36 : 0.2; p.lampNow = (p.lampNow ?? 0.2) + (strong - (p.lampNow ?? 0.2)) * 0.06; s.lantern.set([L[0], L[1], L[2], p.lampNow * fl]); flames.push({ at: [L[0], L[1] - 0.018 * LAMP, L[2], 0.026 * LAMP], f: [sw[0].x * -0.4, lit, fl, t] }); }
-      const ham = fade('hammer', this.phase === 'strike' && this.g?.waiting.includes(p.id)); if (ham > 0) show('hammer', posed(p, p.held.hammer), { fade: Math.min(p.fade, ham) });
+      const ham = fade('hammer', (this.phase === 'strike' && this.g?.waiting.includes(p.id)) || p.hands[0].job?.name === 'hammer'); if (ham > 0) show('hammer', posed(p, p.held.hammer), { fade: Math.min(p.fade, ham) });
       const card = fade('card', this.phase === 'reveal' && (this.g?.waiting.includes(p.id) || p.hands[1].job?.name === 'card')); if (card > 0) show('card', posed(p, p.held.card), { fade: Math.min(p.fade, card) });
     }
     for (const b of this.bats) if (t > b.from) for (const [mesh, x, y, z, p] of batParts(b, t)) { const it = { mesh, m: at(p, x, y, z, b.size), pal: BAT, glow: 0.02 }; items.push(it); if (Math.hypot(p[0], p[2]) < 3.4) casters.push(it); }

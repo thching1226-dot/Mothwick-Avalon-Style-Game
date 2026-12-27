@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { everything, go, room, stage } from './stage.mjs';
+import { RUSHES, across, everything, go, room, rush, stage } from './stage.mjs';
+import { beside } from '../src/rooms.js';
 
 const { BONES, CAST, HANDS, LIPS, PACE_LENGTH, Person, RING, SEAT, THINGS, TOP, TOUCH, add, dice, joints, mul, qr, stride, sub, unit } = await import('/hall/people.js');
 const { COLS, EACH, MOST, NEAREST, ROWS, Wind } = await import('/hall/wind.js');
@@ -38,13 +39,12 @@ const seat = (row = 0) => { const p = new Person(meta.arm, row, bones, row); p.s
 const run = (p, s) => { for (let i = 0; i < s * 60; i++) p.update(1 / 60); };
 
 test('hands get where they are going, and arms keep their length', () => {
-  for (const [name, pose] of Object.entries(HANDS)) {
-    const p = seat(); p.both(pose, pose); run(p, 2.5);
-    for (const h of p.hands) {
-      const off = Math.hypot(h.p[0].x - h.wrist[0], h.p[1].x - h.wrist[1], h.p[2].x - h.wrist[2]);
-      assert.ok(off < 0.06, `${name}: the wrist stops ${(off * 100).toFixed(1)} cm short`);
-      if (h.wrist[2] > 0.37) assert.ok(h.wrist[1] > 0.995, `${name}: a wrist is inside the table`);
-    }
+  for (const [name, pose] of Object.entries(HANDS)) for (const s of [0, 1]) { // one hand at a time: where both would be in the same place, they give way to each other
+    if (s && /^hide/.test(name)) continue; // the cup stands there; only the left hand is ever put up round a card
+    const p = seat(); p.hand(s, pose); p.hand(1 - s, 'table'); run(p, 2.5);
+    const h = p.hands[s], off = Math.hypot(h.p[0].x - h.wrist[0], h.p[1].x - h.wrist[1], h.p[2].x - h.wrist[2]);
+    assert.ok(off < 0.06, `${name}: the wrist stops ${(off * 100).toFixed(1)} cm short`);
+    for (const h of p.hands) if (h.wrist[2] > 0.37) assert.ok(h.wrist[1] > 0.995, `${name}: a wrist is inside the table`);
     assert.ok(bones.every(Number.isFinite), name);
     for (let b = 0; b < BONES; b++) { // bones turn; they never stretch or skew
       const r = [0, 1, 2].map((i) => [...bones.subarray(b * 12 + i * 4, b * 12 + i * 4 + 3)]);
@@ -128,7 +128,7 @@ test('pointing comes from the elbow, in front of your own chest, and never into 
 test('a lantern is held out on your feet, below the shoulder, with the elbow down and your own face clear of it', () => {
   for (let who = 0; who < 10; who++) for (const a of [-0.9, -0.4, 0, 0.12]) {
     const p = seat(who); p.reach = 0.628; p.lantern = true; run(p, 1); p.take('lantern'); let highest = -9;
-    for (let i = 0; i < 60 * 4; i++) { const j = p.hands[1].job; if (/lift|hold/.test(j.stage)) { p.rise.to = 1; j.at ??= { p: [...j.T.hold.p], q: [0, 0, 0, 1] }; const to = [-0.17 + 0.41 * Math.sin(a), 1.22 - RING, 0.07 + 0.41 * Math.cos(a)]; j.at.p = j.at.p.map((v, q) => v + (to[q] - v) * 0.045); } p.update(1 / 60); highest = Math.max(highest, p.hands[1].wrist[1] - p.eyeAt[1]); const o = p.held.lantern.p, c = p.held.cup.p; assert.ok(o[1] > TOP - 0.004, 'it sinks into the table'); if (o[1] < c[1] + 0.19) assert.ok(Math.hypot(o[0] - c[0], o[2] - c[2]) > 0.108, `it knocks the cup over at ${(i / 60).toFixed(1)} s`); }
+    for (let i = 0; i < 60 * 4; i++) { const j = p.hands[1].job; if (/lift|hold/.test(j.stage)) { p.rise.to = 1; j.at ??= { p: [...j.T.hold.p], q: [0, 0, 0, 1] }; const to = [-0.17 + 0.41 * Math.sin(a), 1.24 - RING, 0.07 + 0.41 * Math.cos(a)]; j.at.p = j.at.p.map((v, q) => v + (to[q] - v) * 0.045); } p.update(1 / 60); if (/lift|hold/.test(j.stage)) highest = Math.max(highest, p.hands[1].wrist[1] - p.eyeAt[1]); const o = p.held.lantern.p, c = p.held.cup.p; assert.ok(o[1] > TOP - 0.004, 'it sinks into the table'); if (o[1] < c[1] + 0.19) assert.ok(Math.hypot(o[0] - c[0], o[2] - c[2]) > 0.108, `it knocks the cup over at ${(i / 60).toFixed(1)} s`); }
     const h = p.hands[1], b = bent(p, 1), flame = add(p.held.lantern.p, [0, 0.1, 0]), where = `${a}, person ${who}: ${JSON.stringify(b, (_, v) => (typeof v === 'number' ? Math.round(v) : v))}`; assert.ok(highest < -0.03, `the hand goes up past the eyes by ${highest.toFixed(3)}: ${where}`); assert.ok(h.elbow[1] < h.wrist[1] - 0.05, `the elbow is under the hand: ${where}`);
     assert.ok(Math.hypot(...sub(flame, p.eyeAt)) > 0.42, `the flame is ${Math.hypot(...sub(flame, p.eyeAt)).toFixed(2)} m from your own face: ${where}`); assert.ok(b.aside < 40 && b.aside > -30 && Math.abs(b.back) < 60 && Math.abs(b.turned) < 95 && b.lift < 85, `no joint is forced: ${where}`);
   }
@@ -202,16 +202,53 @@ test('phones only ever fetch the light copy, and the hall never asks for a role 
 test('someone new brings a chair: they walk in, set it down, go round it, sit, and are then like everybody else', () => {
   for (const [n, seat] of [[1, 0], [5, 4], [7, 2], [10, 9]]) {
     const S = room(n, 'NEW' + n), hall = stage(), [comer] = S.players.splice(seat, 1); if (n > 1) { hall.show(S); go(hall, 1); }
-    S.players.splice(seat, 0, { ...comer, came: 0 }); hall.show(S); const p = hall.people.get(comer.id); assert.ok(p.arrival, 'they do not just appear'); const stages = [], first = [...p.place]; let was = null, chair = null, worst = 0, slid = 0;
+    S.players.splice(seat, 0, { ...comer, came: 0 }); hall.show(S); const p = hall.people.get(comer.id); assert.ok(p.arrival, 'they do not just appear'); const stages = [], first = [...p.place]; let was = null, chair = null, worst = 0, slid = 0, laid = null;
     go(hall, 16, () => {
+      if (!p.arrival) laid ??= !p.held.sword.out && !p.held.cup.out && p.cupFade === 1;
       if (p.arrival && stages.at(-1) !== p.arrival.stage) stages.push(p.arrival.stage);
       const at = [p.m[12], p.m[14]]; if (was && p.fade > 0.05) worst = Math.max(worst, Math.hypot(at[0] - was[0], at[1] - was[1])); was = at;
       const c = p.chairAt; if (c) { const foot = [c[12], c[14]]; if (chair && p.fade > 0.05) slid = Math.max(slid, Math.hypot(foot[0] - chair[0], foot[1] - chair[1])); chair = foot; }
     }, 1 / 60);
     assert.deepEqual(stages, ['in', 'set', 'round', 'sit', 'settle'], `${n} people: ${stages}`); assert.ok(!p.arrival && p.rise.x < 0.02 && !p.roams, 'seated in the end');
     assert.ok(worst < 0.055, `${n} people: they move ${(worst * 100).toFixed(1)} cm in one frame`); assert.ok(slid < 0.055, `${n} people: the chair moves ${(slid * 100).toFixed(1)} cm in one frame`); void first;
-    assert.ok(!p.held.sword.out && !p.held.cup.out && p.cupFade === 1, 'sword and cup are on the table');
+    assert.ok(laid, 'sword and cup are on the table by the time they have settled');
   }
+});
+
+test('a crowd comes in at once: nobody walks into anybody, into anybody\'s chair, or has to move out of the way', () => {
+  const apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  for (const kind of Object.keys(RUSHES)) {
+    const kept = new Map(), near = { chairs: [9], people: [9], 'somebody and another\'s chair': [9] }; let seated = 0;
+    const note = (k, d, a, b, t) => { if (d < near[k][0]) near[k] = [d, `${kind}, ${t.toFixed(1)} s: ${a.id} (${a.arrival?.stage ?? 'seated'}) and ${b.id} (${b.arrival?.stage ?? 'seated'})`]; };
+    const hall = rush(kind, (hall) => {
+      const P = [...hall.people.values()].filter((p) => p.fade > 0.05 && !p.waits), at = (p) => [p.m[12], p.m[14]], chair = (p) => (p.chairAt ? [p.chairAt[12], p.chairAt[14]] : at(p));
+      for (const p of P) {
+        if (p.arrival) seated = hall.time; if (!p.arrival?.planted) { kept.delete(p.id); continue; }
+        if (kept.has(p.id)) assert.ok(Math.abs(kept.get(p.id) - p.angleNow) < 1e-6, `${kind}: ${p.id}'s place moves while they are going round their chair`); kept.set(p.id, p.angleNow);
+      }
+      for (const a of P) for (const b of P) if (a !== b) { note('chairs', apart(chair(a), chair(b)), a, b, hall.time); note('people', apart(at(a), at(b)), a, b, hall.time); note('somebody and another\'s chair', apart(at(a), chair(b)), a, b, hall.time); }
+    }, 0.1, 1 / 30);
+    for (const [k, [d, where]] of Object.entries(near)) assert.ok(d > 0.69, `${k} are ${(d * 100).toFixed(0)} cm apart: ${where}`);
+    const left = [...hall.people.values()].filter((p) => !p.leaving); assert.ok(left.length >= 9 && left.every((p) => !p.arrival && p.fade === 1), `${kind}: everybody has a seat in the end`); assert.ok(seated < 50, `${kind}: the last one is still finding their seat after ${seated.toFixed(0)} s`);
+  }
+});
+
+test('someone new sits down at the end with fewer people, and the game goes round in the order they sit', () => {
+  const S = room(10); assert.deepEqual(S.players.map((p) => p.place), [0, -1, 1, -2, 2, -3, 3, -4, 4, -5]); assert.deepEqual(across(S), ['p9', 'p7', 'p5', 'p3', 'p1', 'p0', 'p2', 'p4', 'p6', 'p8']);
+  S.players = S.players.filter((p) => ![1, -2].includes(p.place)); assert.equal(beside(S.players), 5, 'never into a gap between two people'); assert.equal(beside([]), 0);
+});
+
+// How far a wrist, a forearm and an elbow go in a healthy adult: about 60 degrees back and forward at the wrist, 20 towards the thumb, 30 towards the little finger, 80 each way in the forearm, 145 at the elbow (American Academy of
+// Orthopaedic Surgeons). A startled hand moves at some 2 metres a second, and no faster here.
+test('through a crowd coming in and a whole game, every joint stays within reach and no hand darts about', () => {
+  const worst = {}, most = { elbow: 148, turned: 82, bent: 60, aside: 32, lift: 125, speed: 2.4, twist: 700 }, note = (k, v, where) => { if (v > (worst[k]?.[0] ?? 0)) worst[k] = [v, where]; };
+  const look = () => { const was = new Map(); return (hall, name) => { for (const p of hall.people.values()) for (const s of [0, 1]) {
+    if (p.fade < 0.05) continue; const H = p.hands[s], b = bent(p, s), key = p.id + s, w = was.get(key), where = `${name}, ${hall.time.toFixed(1)} s, seat ${p.order}, ${s ? 'right' : 'left'} hand, ${H.job ? `${H.job.name}:${H.job.stage}` : p.arrival?.stage ?? 'free'}`;
+    note('elbow', b.elbow, where); note('turned', Math.abs(b.turned), where); note('bent', Math.abs(b.back), where); note('aside', Math.abs(b.aside), where); note('lift', b.lift, where);
+    if (w && hall.time - w.t < 0.02) { const h = hall.time - w.t; note('speed', Math.hypot(...sub(H.wrist, w.at)) / h, where); note('twist', Math.abs(b.turned - w.turned) / h, where); } was.set(key, { at: [...H.wrist], turned: b.turned, t: hall.time });
+  } }; };
+  rush('ten at once', look(), 0); rush('the game begins', look(), 0); everything(8, 'BEND', look(), 0);
+  for (const [k, [v, where]] of Object.entries(worst)) assert.ok(v < most[k], `${k}: ${v.toFixed(1)} in ${where}`);
 });
 
 test('people who were here before you opened the page are already seated, and nobody walks in on a game', () => {

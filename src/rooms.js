@@ -25,6 +25,13 @@ export const TIMING = {
 
 const oops = (message, code) => Object.assign(new RuleError(message), { code });
 
+// Whose chair goes where: 0, 1, 2 and so on to the right of the middle of the table, -1, -2 and so on to the left. Someone new takes the
+// next one out, on the side with fewer people, so that they never have to squeeze in and nobody has to get up for them.
+export function beside(players) {
+  const at = players.map((p) => p.place), right = at.filter((x) => x >= 0), left = at.filter((x) => x < 0);
+  return right.length <= left.length ? Math.max(-1, ...right) + 1 : Math.min(0, ...left) - 1;
+}
+
 function cleanName(raw) {
   const name = String(raw ?? '').normalize('NFC').replace(/[\p{C}\p{Zl}\p{Zp}]/gu, '').replace(/\s+/g, ' ').trim();
   if (!name) throw oops('Type your name first.');
@@ -101,6 +108,7 @@ export class Room {
       id: `p${this.nextId++}`,
       token: bot ? null : randomBytes(18).toString('base64url'),
       name, bot, stand: false, sockets: new Set(), at: Date.now(),
+      place: beside(this.players),
       face: [...Array(MAX_PLAYERS).keys()].find((f) => !this.players.some((p) => p.face === f)) ?? 0,
     };
     this.players.push(player);
@@ -291,7 +299,7 @@ export class Room {
         lobbyOnly();
         this.players = this.players.filter((p) => p.bot || p.token);
         this.players.forEach((p) => (p.stand = false));
-        this.game = createGame({ players: this.players, options: this.options, rng });
+        this.game = createGame({ players: [...this.players].sort((a, b) => a.place - b.place), options: this.options, rng });
         this.names = Object.fromEntries(this.players.map((p) => [p.id, p.name]));
         this.faces = Object.fromEntries(this.players.map((p) => [p.id, p.face]));
         break;
@@ -348,7 +356,7 @@ export class Room {
       limits: { min: MIN_PLAYERS, max: MAX_PLAYERS },
       thorns: this.players.length >= MIN_PLAYERS ? thornCount(this.players.length) : null,
       players: this.players.map((p) => ({
-        id: p.id, name: p.name, face: p.face, bot: p.bot, stand: p.stand, online: p.bot || p.sockets.size > 0,
+        id: p.id, name: p.name, face: p.face, place: p.place, bot: p.bot, stand: p.stand, online: p.bot || p.sockets.size > 0,
         came: Math.min(99_000, Date.now() - p.at), // how long ago they joined, in milliseconds: they walk in when they do
       })),
       names: this.game ? this.names : {},

@@ -7,6 +7,7 @@ export async function load(u, c, next) { if (!u.startsWith(root)) return next(u,
 globalThis.document ??= { createElement: () => ({ setAttribute() {}, remove() {}, getContext: () => null }) };
 globalThis.devicePixelRatio ??= 1;
 const { Hall } = await import('/hall/hall.js');
+import { beside } from '../src/rooms.js';
 export const meta = JSON.parse(readFileSync(new URL('../public/3d/hall.json', import.meta.url)));
 
 export function stage({ code = 'TEST' } = {}) {
@@ -16,12 +17,14 @@ export function stage({ code = 'TEST' } = {}) {
   hall.code = code; return hall;
 }
 export const go = (hall, s, each, every = 0.2, step = 1 / 60) => { let due = 0; for (let t = 0; t < s; t += step) { hall.tick(step); if (each && (due -= step) <= 0) { due = every; each(hall); } } };
-export const room = (n, code = 'TEST') => ({ code, players: Array.from({ length: n }, (_, i) => ({ id: `p${i}`, name: `P${i}`, online: true })), game: null });
-export const game = (S, phase, o = {}) => ({ phase, seats: S.players.map((p) => p.id), leader: 'p3', window: 0, windows: Array.from({ length: 5 }, () => ({ result: null, party: [], proposals: [], size: 3 })), candles: { total: 5, left: 5 }, picks: [], waiting: [], lantern: null, ...o });
+export const joins = (S, o) => { S.players.push({ name: o.id, online: true, place: beside(S.players), ...o }); return S; };
+export const room = (n, code = 'TEST') => { const S = { code, players: [], game: null }; for (let i = 0; i < n; i++) joins(S, { id: `p${i}` }); return S; };
+export const across = (S) => [...S.players].sort((a, b) => a.place - b.place).map((p) => p.id); // from left to right
+export const game = (S, phase, o = {}) => ({ phase, seats: across(S), leader: 'p3', window: 0, windows: Array.from({ length: 5 }, () => ({ result: null, party: [], proposals: [], size: 3 })), candles: { total: 5, left: 5 }, picks: [], waiting: [], lantern: null, ...o });
 
 // Every kind of moment, one after another, for a table of n.
 export function everything(n, code, each, every, step) {
-  const S = room(n, code), hall = stage(), ids = S.players.map((p) => p.id), V = Object.fromEntries(ids.map((id, i) => [id, i % 3 !== 1])), team = [ids[1], ids[n - 2], ids[Math.floor(n / 2)]], see = (name) => (h) => each(h, name), lamp = (holder, lights = []) => ({ holder, lights });
+  const S = room(n, code), hall = stage(), ids = across(S), V = Object.fromEntries(ids.map((id, i) => [id, i % 3 !== 1])), team = [ids[1], ids[n - 2], ids[Math.floor(n / 2)]], see = (name) => (h) => each(h, name), lamp = (holder, lights = []) => ({ holder, lights });
   const play = (name, g, s, more) => { S.game = g; hall.show(S); more?.(); go(hall, s, see(name), every, step); };
   hall.show(S); go(hall, 24, see('lobby'), every, step);
   const L = lamp(ids[2]), G = (ph, o) => game(S, ph, { lantern: L, ...o });
@@ -41,5 +44,24 @@ export function everything(n, code, each, every, step) {
   const roles = Object.fromEntries(ids.map((id, i) => [id, i === 3 ? 'breaker' : i === 1 ? 'thorn' : 'warden'])); play('end', after('end', 4, { winner: 'vigil', reason: 'glazierSafe', roles }), 9);
   S.game = null; hall.show(S); go(hall, 6, see('lobby again'), every, step);
   // somebody goes, and somebody new comes in with a chair
-  S.players.pop(); hall.show(S); go(hall, 3, see('one leaves'), every, step); S.players.push({ id: 'new', name: 'New', online: true, came: 0 }); hall.show(S); go(hall, 14, see('one arrives'), Math.min(every, 0.4), step); return hall;
+  S.players.pop(); hall.show(S); go(hall, 3, see('one leaves'), every, step); joins(S, { id: 'new', came: 0 }); hall.show(S); go(hall, 14, see('one arrives'), Math.min(every, 0.4), step); return hall;
+}
+
+// People pouring in, ten in all, in each of the ways that has gone wrong before.
+export const RUSHES = {
+  'ten at once': (R) => { R.come(10); R.wait(32); },
+  'seven more at once': (R) => { R.come(3, 9e4); R.wait(1); R.come(7); R.wait(27); },
+  'one a second': (R) => { for (let i = 0; i < 10; i++) { R.come(1); R.wait(0.9); } R.wait(25); },
+  'in bursts': (R) => { R.come(2); R.wait(3); R.come(3); R.wait(5.5); R.come(1); R.wait(0.4); R.come(4); R.wait(27); },
+  'some change their minds': (R) => { R.come(6); R.wait(6.5); R.leave(3); R.leave(0); R.wait(2.2); R.come(3); R.wait(2); R.leave(1); R.wait(1); R.come(3); R.wait(38); },
+  'the game begins': (R) => { R.come(10); R.wait(9.3); R.start(); R.wait(20); },
+};
+export function rush(kind, each, every = 0.2, step = 1 / 60) {
+  const S = room(0, `RUSH${kind.length}`), hall = stage(); let k = 0;
+  RUSHES[kind]({
+    come: (n, came = 0) => { for (; n--; k++) joins(S, { id: `p${k}`, face: [...Array(10).keys()].find((f) => !S.players.some((p) => p.face === f)), came }); hall.show(S); },
+    leave: (i) => { S.players.splice(i, 1); hall.show(S); },
+    start: () => { S.game = game(S, 'reveal', { waiting: S.players.map((p) => p.id), leader: S.players[0].id }); hall.show(S); },
+    wait: (s) => go(hall, s, (h) => each(h, kind), every, step),
+  }); return hall;
 }
