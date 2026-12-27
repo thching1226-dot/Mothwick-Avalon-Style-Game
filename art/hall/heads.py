@@ -46,26 +46,26 @@ def mix(*parts):
     return o
 C, A, Y = 'caucasian', 'african', 'asian'
 PEOPLE = [
-    # the old seer: long and thin, hollow cheeks, a hooked nose
+    # the old seer, from the north: long and thin, hollow cheeks, a hooked nose
     mix(kind(C, 'male', 'old', 'min', 'average', .85), kind(C, 'male', 'young', 'average', 'min', .15), {'nose/nose-hump-incr': .55, 'nose/nose-point-down': .35, 'nose/nose-scale-vert-incr': .25, 'head/head-oval': .4, 'forehead/forehead-scale-vert-incr': .1, 'eyebrows/eyebrows-trans-forward': .3}, both('cheek/cheek-bones-incr', .5), both('cheek/cheek-volume-decr', .5), both('ears/ear-scale-incr', .3)),
-    # the shield-maiden with a crown of braids
+    # the shield-maiden with a crown of braids, from Ireland
     mix(kind(C, 'female', 'young', 'max', 'average', .75), kind(C, 'female', 'young', 'average', 'average', .25), {'head/head-oval': .3, 'nose/nose-greek-incr': .15, 'chin/chin-bones-incr': .25, 'mouth/mouth-upperlip-volume-incr': .25}, both('cheek/cheek-bones-incr', .4), both('eyes/eye-scale-incr', .15)),
-    # the hooded wanderer
-    mix(kind(A, 'male', 'young', 'max', 'average', .70), kind(A, 'male', 'old', 'max', 'average', .30), {'head/head-rectangular': .35, 'chin/chin-prominent-incr': .25, 'eyebrows/eyebrows-trans-down': .3}, both('cheek/cheek-bones-incr', .5)),
-    # the old soldier in mail
-    mix(kind(C, 'male', 'young', 'max', 'average', .62), kind(C, 'male', 'old', 'max', 'average', .38), {'head/head-square': .55, 'chin/chin-width-incr': .45, 'chin/chin-bones-incr': .5, 'nose/nose-compression-uncompress': .3, 'nose/nose-hump-incr': .35, 'eyebrows/eyebrows-trans-down': .55, 'eyebrows/eyebrows-trans-forward': .35}, both('cheek/cheek-bones-incr', .35)),
-    # the healer in a veil
-    mix(kind(Y, 'female', 'young', 'average', 'average', .30), kind(C, 'female', 'old', 'average', 'average', .45), kind(C, 'female', 'young', 'average', 'average', .25), {'nose/nose-hump-incr': .25, 'head/head-oval': .3}, both('cheek/cheek-bones-incr', .45)),
-    # the young skald with thick curls
-    mix(kind(A, 'male', 'young', 'average', 'average', 1.), {'head/head-oval': .3, 'nose/nose-scale-horiz-decr': .15, 'mouth/mouth-lowerlip-volume-incr': .2}, both('eyes/eye-scale-incr', .2)),
-    # the shaven-headed smith with the great moustache
-    mix(kind(C, 'male', 'young', 'max', 'max', .55), kind(C, 'male', 'old', 'max', 'max', .45), {'head/head-round': .3, 'nose/nose-scale-horiz-incr': .55, 'nose/nose-point-width-incr': .5, 'nose/nose-volume-incr': .4, 'eyebrows/eyebrows-trans-down': .4, 'eyebrows/eyebrows-trans-forward': .4, 'neck/neck-scale-horiz-incr': .2}, both('cheek/cheek-volume-incr', .4), both('ears/ear-scale-incr', .35)),
-    # the huntress with long dark hair
-    mix(kind(Y, 'female', 'young', 'max', 'average', .60), kind(C, 'female', 'young', 'average', 'average', .40), {'head/head-diamond': .4, 'nose/nose-greek-incr': .3, 'mouth/mouth-lowerlip-volume-incr': .2}, both('cheek/cheek-bones-incr', .5), both('eyes/eye-corner2-up', .4)),
-    # the raider with the red beard
+    # the hooded wanderer, from West Africa: a strong brow, a broad nose, full lips
+    mix(kind(A, 'male', 'young', 'max', 'average', .75), kind(A, 'male', 'old', 'max', 'average', .30), {'head/head-rectangular': .25, 'chin/chin-prominent-incr': .2, 'eyebrows/eyebrows-trans-down': .2, 'nose/nose-flaring-incr': .25, 'nose/nose-scale-horiz-incr': .15, 'mouth/mouth-upperlip-volume-incr': .25, 'mouth/mouth-lowerlip-volume-incr': .25}, both('cheek/cheek-bones-incr', .45)),
+    # the old soldier in mail, from the Levant: a high-bridged nose, heavy brows, a long face
+    mix(kind(C, 'male', 'young', 'max', 'average', .60), kind(C, 'male', 'old', 'max', 'average', .30), kind(A, 'male', 'young', 'max', 'average', .10), {'head/head-rectangular': .35, 'chin/chin-width-incr': .2, 'chin/chin-bones-incr': .3, 'nose/nose-hump-incr': .65, 'nose/nose-point-down': .35, 'nose/nose-scale-depth-incr': .35, 'nose/nose-scale-vert-incr': .15, 'eyebrows/eyebrows-trans-down': .35, 'eyebrows/eyebrows-trans-forward': .25, 'mouth/mouth-lowerlip-volume-incr': .2}, both('cheek/cheek-bones-incr', .4), both('eyes/eye-scale-incr', .15)),
+    # the healer in a veil, from India: large eyes, a rounded nose, full lips
+    mix(kind(C, 'female', 'young', 'average', 'average', .52), kind(C, 'female', 'old', 'average', 'average', .18), kind(A, 'female', 'young', 'average', 'average', .20), kind(Y, 'female', 'young', 'average', 'average', .10), {'nose/nose-hump-incr': .2, 'nose/nose-point-width-incr': .3, 'nose/nose-flaring-incr': .15, 'head/head-oval': .35, 'mouth/mouth-upperlip-volume-incr': .25, 'mouth/mouth-lowerlip-volume-incr': .35}, both('cheek/cheek-bones-incr', .3), both('eyes/eye-scale-incr', .40)),
+    # the young skald with thick curls, from the Horn of Africa: a high forehead, a long narrow nose, fine bones
+    mix(kind(A, 'male', 'young', 'average', 'average', .72), kind(C, 'male', 'young', 'average', 'average', .28), {'head/head-oval': .45, 'head/head-scale-horiz-decr': .25, 'forehead/forehead-scale-vert-incr': .15, 'nose/nose-scale-horiz-decr': .35, 'nose/nose-scale-vert-incr': .2, 'nose/nose-greek-incr': .2, 'mouth/mouth-lowerlip-volume-incr': .15}, both('cheek/cheek-bones-incr', .5), both('eyes/eye-scale-incr', .25)),
+    # the shaven-headed smith with the great moustache, from the Mongolian steppe: a broad face, high wide cheekbones, folded lids
+    mix(kind(Y, 'male', 'young', 'max', 'max', .62), kind(Y, 'male', 'old', 'max', 'max', .42), {'head/head-round': .45, 'nose/nose-scale-horiz-incr': .30, 'nose/nose-point-width-incr': .3, 'eyebrows/eyebrows-trans-down': .15, 'neck/neck-scale-horiz-incr': .2}, both('cheek/cheek-bones-incr', .75), both('cheek/cheek-volume-incr', .35), both('ears/ear-scale-incr', .25)),
+    # the huntress with long dark hair, from China: an oval face, a soft low bridge, folded lids
+    mix(kind(Y, 'female', 'young', 'max', 'average', .60), kind(Y, 'female', 'young', 'average', 'average', .45), {'head/head-oval': .35, 'mouth/mouth-lowerlip-volume-incr': .2, 'nose/nose-scale-horiz-decr': .15}, both('cheek/cheek-bones-incr', .25), both('eyes/eye-scale-incr', .10)),
+    # the raider with the fair beard, from Norway
     mix(kind(C, 'male', 'young', 'max', 'average', .90), kind(C, 'male', 'old', 'max', 'average', .10), {'head/head-rectangular': .35, 'nose/nose-compression-uncompress': .25, 'nose/nose-width2-incr': .3, 'chin/chin-prominent-incr': .3, 'eyebrows/eyebrows-trans-down': .35}, both('cheek/cheek-bones-incr', .55), both('cheek/cheek-inner-decr', .3)),
-    # the grey matriarch
-    mix(kind(A, 'female', 'old', 'average', 'average', .40), kind(Y, 'female', 'old', 'average', 'min', .60), {'nose/nose-hump-incr': .3, 'head/head-oval': .3}, both('cheek/cheek-bones-incr', .6), both('cheek/cheek-volume-decr', .3)),
+    # the grey matriarch, from the Malay islands: a wide soft nose, full lips, round cheeks grown thin
+    mix(kind(Y, 'female', 'old', 'average', 'average', .62), kind(A, 'female', 'old', 'average', 'average', .22), kind(C, 'female', 'old', 'average', 'average', .16), {'nose/nose-scale-horiz-incr': .25, 'nose/nose-point-width-incr': .25, 'head/head-oval': .15, 'mouth/mouth-lowerlip-volume-incr': .3, 'mouth/mouth-upperlip-volume-incr': .25}, both('cheek/cheek-bones-incr', .45), both('eyes/eye-scale-incr', .15)),
 ]
 WOMEN = {1, 4, 7, 9}
 
