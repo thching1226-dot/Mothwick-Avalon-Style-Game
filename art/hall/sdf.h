@@ -74,6 +74,6 @@ struct Skin { uint8_t a, b, w, extra; };
 typedef std::function<Skin(V)> Rig;
 struct Part { std::string group; int mat; float h; int tris; V lo, hi; Shape f; Rig rig; int tuft = 0; };
 // which way loose hair lies on a part; bake.py plants it
-enum { BARE, PELT, TRIM, BEARD, COMBED, HANGING, CROP };
+enum { BARE, PELT, TRIM, BEARD, COMBED, HANGING, CROP, LIGHT };
 extern std::vector<Part> parts;
 void add(const std::string &g, int mat, float h, int tris, V lo, V hi, Shape f, Rig rig = nullptr);

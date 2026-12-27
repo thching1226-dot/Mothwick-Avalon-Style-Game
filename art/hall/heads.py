@@ -10,12 +10,12 @@ from scipy.ndimage import binary_dilation, label, maximum_filter
 from scipy.spatial import cKDTree
 D = sys.argv[1] if len(sys.argv) > 1 else 'makehuman/data'
 HC = np.array([0, 1.428, .022]); EYE = np.array([.0310, .0010, .0672]) # the middle of the head, and an eye seen from there
-HEAD, JAW, LID, NECK, CHEST = 4, 5, 6, 3, 2
+HEAD, JAW, LID, NECK, CHEST = 4, 5, 6, 3, 2; SHUT = .0016
 LO, STEP, DIM = np.array([-.125, -.300, -.150]), .0025, (101, 187, 119) # the grid
 
 # ---- reading
 def read():
-    global raw, quads, group, W, low, lid, lips, eyeL, body
+    global raw, quads, group, W, low, lid, lips, eyeL, earL, body
     raw, quads, group, cur = [], [], [], ''
     for l in open(f'{D}/3dobjs/base.obj'):
         if l.startswith('v '): raw.append([float(x) for x in l.split()[1:4]])
@@ -25,7 +25,7 @@ def read():
     raw = np.array(raw) * .1; quads = np.array(quads); group = np.array(group); W = json.load(open(f'{D}/rigs/default_weights.mhw'))['weights']
     low = weight('jaw', 'oris01', 'oris02', 'oris06.L', 'oris06.R', 'oris07.L', 'oris07.R', 'special04', *[k for k in W if k.startswith('tongue')]); lid = weight('orbicularis03.L', 'orbicularis03.R'); lips = np.zeros(len(raw))
     for k in ('mouth-upperlip-volume-incr', 'mouth-lowerlip-volume-incr'): i, d = target(f'mouth/{k}'); s = np.linalg.norm(d, axis=1); lips[i] = np.maximum(lips[i], np.clip(s / s.max() * 1.9 - .30, 0, 1))
-    eyeL = np.unique(part('helper-l-eye')); body = part('body')
+    eyeL = np.unique(part('helper-l-eye')); i, d = target('ears/l-ear-lobe-incr'); earL = i[np.linalg.norm(d, axis=1) > .0004]; body = part('body')
 def target(name):
     a = np.array([[float(x) for x in l.split()[:4]] for l in open(f'{D}/targets/{name}.target') if l.strip() and l[0] != '#']).reshape(-1, 4); return a[:, 0].astype(int), a[:, 1:] * .1
 def weight(*names):
@@ -45,27 +45,30 @@ def mix(*parts):
         for k, x in p.items(): o[k] = o.get(k, 0) + x
     return o
 C, A, Y = 'caucasian', 'african', 'asian'
+# What sets a man's face apart from a woman's, whoever they are: the ridge over the eyes, the jaw and chin, the nose, the lips.
+def man(k): return mix({'chin/chin-width-incr': .45 * k, 'chin/chin-bones-incr': .40 * k, 'chin/chin-prominent-incr': .30 * k, 'chin/chin-height-incr': .20 * k, 'head/head-square': .25 * k, 'eyebrows/eyebrows-trans-down': .30 * k, 'eyebrows/eyebrows-trans-forward': .55 * k, 'forehead/forehead-trans-backward': .25 * k, 'nose/nose-volume-incr': .15 * k, 'nose/nose-scale-vert-incr': .15 * k, 'mouth/mouth-scale-horiz-incr': .20 * k, 'mouth/mouth-upperlip-volume-decr': .25 * k}, both('eyes/eye-height2-decr', .30 * k), both('cheek/cheek-volume-decr', .20 * k))
+def woman(k): return mix({'chin/chin-width-decr': .45 * k, 'chin/chin-bones-decr': .35 * k, 'chin/chin-prominent-decr': .15 * k, 'chin/chin-height-decr': .25 * k, 'head/head-oval': .20 * k, 'eyebrows/eyebrows-trans-up': .35 * k, 'eyebrows/eyebrows-trans-backward': .35 * k, 'nose/nose-volume-decr': .25 * k, 'nose/nose-scale-horiz-decr': .15 * k, 'nose/nose-point-up': .15 * k, 'mouth/mouth-upperlip-volume-incr': .30 * k, 'mouth/mouth-lowerlip-volume-incr': .30 * k, 'mouth/mouth-cupidsbow-incr': .30 * k}, both('eyes/eye-scale-incr', .25 * k), both('eyes/eye-height2-incr', .20 * k), both('eyes/eye-corner2-up', .20 * k))
 PEOPLE = [
     # the old seer, from the north: long and thin, hollow cheeks, a hooked nose
-    mix(kind(C, 'male', 'old', 'min', 'average', .85), kind(C, 'male', 'young', 'average', 'min', .15), {'nose/nose-hump-incr': .55, 'nose/nose-point-down': .35, 'nose/nose-scale-vert-incr': .25, 'head/head-oval': .4, 'forehead/forehead-scale-vert-incr': .1, 'eyebrows/eyebrows-trans-forward': .3}, both('cheek/cheek-bones-incr', .5), both('cheek/cheek-volume-decr', .5), both('ears/ear-scale-incr', .3)),
+    mix(man(0.7), kind(C, 'male', 'old', 'min', 'average', .85), kind(C, 'male', 'young', 'average', 'min', .15), {'nose/nose-hump-incr': .55, 'nose/nose-point-down': .35, 'nose/nose-scale-vert-incr': .25, 'head/head-oval': .4, 'forehead/forehead-scale-vert-incr': .1, 'eyebrows/eyebrows-trans-forward': .3}, both('cheek/cheek-bones-incr', .5), both('cheek/cheek-volume-decr', .5), both('ears/ear-scale-incr', .3)),
     # the shield-maiden with a crown of braids, from Ireland
-    mix(kind(C, 'female', 'young', 'max', 'average', .75), kind(C, 'female', 'young', 'average', 'average', .25), {'head/head-oval': .3, 'nose/nose-greek-incr': .15, 'chin/chin-bones-incr': .25, 'mouth/mouth-upperlip-volume-incr': .25}, both('cheek/cheek-bones-incr', .4), both('eyes/eye-scale-incr', .15)),
+    mix(woman(1), kind(C, 'female', 'young', 'average', 'average', 1), {'head/head-oval': .3, 'nose/nose-greek-incr': .15, 'mouth/mouth-upperlip-volume-incr': .15}, both('cheek/cheek-bones-incr', .4), both('eyes/eye-scale-incr', .10)),
     # the hooded wanderer, from West Africa: a strong brow, a broad nose, full lips
-    mix(kind(A, 'male', 'young', 'max', 'average', .75), kind(A, 'male', 'old', 'max', 'average', .30), {'head/head-rectangular': .25, 'chin/chin-prominent-incr': .2, 'eyebrows/eyebrows-trans-down': .2, 'nose/nose-flaring-incr': .25, 'nose/nose-scale-horiz-incr': .15, 'mouth/mouth-upperlip-volume-incr': .25, 'mouth/mouth-lowerlip-volume-incr': .25}, both('cheek/cheek-bones-incr', .45)),
+    mix(man(0.8), kind(A, 'male', 'young', 'max', 'average', .75), kind(A, 'male', 'old', 'max', 'average', .30), {'head/head-rectangular': .25, 'chin/chin-prominent-incr': .2, 'eyebrows/eyebrows-trans-down': .2, 'nose/nose-flaring-incr': .25, 'nose/nose-scale-horiz-incr': .15, 'mouth/mouth-upperlip-volume-incr': .25, 'mouth/mouth-lowerlip-volume-incr': .25}, both('cheek/cheek-bones-incr', .45)),
     # the old soldier in mail, from the Levant: a high-bridged nose, heavy brows, a long face
-    mix(kind(C, 'male', 'young', 'max', 'average', .60), kind(C, 'male', 'old', 'max', 'average', .30), kind(A, 'male', 'young', 'max', 'average', .10), {'head/head-rectangular': .35, 'chin/chin-width-incr': .2, 'chin/chin-bones-incr': .3, 'nose/nose-hump-incr': .65, 'nose/nose-point-down': .35, 'nose/nose-scale-depth-incr': .35, 'nose/nose-scale-vert-incr': .15, 'eyebrows/eyebrows-trans-down': .35, 'eyebrows/eyebrows-trans-forward': .25, 'mouth/mouth-lowerlip-volume-incr': .2}, both('cheek/cheek-bones-incr', .4), both('eyes/eye-scale-incr', .15)),
+    mix(man(1), kind(C, 'male', 'young', 'max', 'average', .60), kind(C, 'male', 'old', 'max', 'average', .30), kind(A, 'male', 'young', 'max', 'average', .10), {'head/head-rectangular': .35, 'chin/chin-width-incr': .2, 'chin/chin-bones-incr': .3, 'nose/nose-hump-incr': .65, 'nose/nose-point-down': .35, 'nose/nose-scale-depth-incr': .35, 'nose/nose-scale-vert-incr': .15, 'eyebrows/eyebrows-trans-down': .35, 'eyebrows/eyebrows-trans-forward': .25, 'mouth/mouth-lowerlip-volume-incr': .2}, both('cheek/cheek-bones-incr', .4), both('eyes/eye-scale-incr', .15)),
     # the healer in a veil, from India: large eyes, a rounded nose, full lips
-    mix(kind(C, 'female', 'young', 'average', 'average', .52), kind(C, 'female', 'old', 'average', 'average', .18), kind(A, 'female', 'young', 'average', 'average', .20), kind(Y, 'female', 'young', 'average', 'average', .10), {'nose/nose-hump-incr': .2, 'nose/nose-point-width-incr': .3, 'nose/nose-flaring-incr': .15, 'head/head-oval': .35, 'mouth/mouth-upperlip-volume-incr': .25, 'mouth/mouth-lowerlip-volume-incr': .35}, both('cheek/cheek-bones-incr', .3), both('eyes/eye-scale-incr', .40)),
+    mix(woman(1), kind(C, 'female', 'young', 'average', 'average', .52), kind(C, 'female', 'old', 'average', 'average', .18), kind(A, 'female', 'young', 'average', 'average', .20), kind(Y, 'female', 'young', 'average', 'average', .10), {'nose/nose-hump-incr': .2, 'nose/nose-point-width-incr': .3, 'nose/nose-flaring-incr': .15, 'head/head-oval': .35, 'mouth/mouth-upperlip-volume-incr': .25, 'mouth/mouth-lowerlip-volume-incr': .35}, both('cheek/cheek-bones-incr', .3), both('eyes/eye-scale-incr', .40)),
     # the young skald with thick curls, from the Horn of Africa: a high forehead, a long narrow nose, fine bones
-    mix(kind(A, 'male', 'young', 'average', 'average', .72), kind(C, 'male', 'young', 'average', 'average', .28), {'head/head-oval': .45, 'head/head-scale-horiz-decr': .25, 'forehead/forehead-scale-vert-incr': .15, 'nose/nose-scale-horiz-decr': .35, 'nose/nose-scale-vert-incr': .2, 'nose/nose-greek-incr': .2, 'mouth/mouth-lowerlip-volume-incr': .15}, both('cheek/cheek-bones-incr', .5), both('eyes/eye-scale-incr', .25)),
+    mix(man(1), kind(A, 'male', 'young', 'max', 'average', .72), kind(C, 'male', 'young', 'max', 'average', .28), {'head/head-oval': .20, 'head/head-scale-horiz-decr': .15, 'forehead/forehead-scale-vert-incr': .15, 'nose/nose-scale-horiz-decr': .35, 'nose/nose-scale-vert-incr': .2, 'nose/nose-greek-incr': .2, 'mouth/mouth-lowerlip-volume-incr': .15}, both('cheek/cheek-bones-incr', .5), both('eyes/eye-scale-incr', .25)),
     # the shaven-headed smith with the great moustache, from the Mongolian steppe: a broad face, high wide cheekbones, folded lids
-    mix(kind(Y, 'male', 'young', 'max', 'max', .62), kind(Y, 'male', 'old', 'max', 'max', .42), {'head/head-round': .45, 'nose/nose-scale-horiz-incr': .30, 'nose/nose-point-width-incr': .3, 'eyebrows/eyebrows-trans-down': .15, 'neck/neck-scale-horiz-incr': .2}, both('cheek/cheek-bones-incr', .75), both('cheek/cheek-volume-incr', .35), both('ears/ear-scale-incr', .25)),
+    mix(man(1), kind(Y, 'male', 'young', 'max', 'max', .62), kind(Y, 'male', 'old', 'max', 'max', .42), {'head/head-round': .45, 'nose/nose-scale-horiz-incr': .30, 'nose/nose-point-width-incr': .3, 'eyebrows/eyebrows-trans-down': .15, 'neck/neck-scale-horiz-incr': .2}, both('cheek/cheek-bones-incr', .75), both('cheek/cheek-volume-incr', .35), both('ears/ear-scale-incr', .25)),
     # the huntress with long dark hair, from China: an oval face, a soft low bridge, folded lids
-    mix(kind(Y, 'female', 'young', 'max', 'average', .60), kind(Y, 'female', 'young', 'average', 'average', .45), {'head/head-oval': .35, 'mouth/mouth-lowerlip-volume-incr': .2, 'nose/nose-scale-horiz-decr': .15}, both('cheek/cheek-bones-incr', .25), both('eyes/eye-scale-incr', .10)),
+    mix(woman(1), kind(Y, 'female', 'young', 'average', 'average', .75), kind(Y, 'female', 'young', 'average', 'min', .30), {'head/head-oval': .35, 'mouth/mouth-lowerlip-volume-incr': .2, 'nose/nose-scale-horiz-decr': .15}, both('cheek/cheek-bones-incr', .25), both('eyes/eye-scale-incr', .10)),
     # the raider with the fair beard, from Norway
-    mix(kind(C, 'male', 'young', 'max', 'average', .90), kind(C, 'male', 'old', 'max', 'average', .10), {'head/head-rectangular': .35, 'nose/nose-compression-uncompress': .25, 'nose/nose-width2-incr': .3, 'chin/chin-prominent-incr': .3, 'eyebrows/eyebrows-trans-down': .35}, both('cheek/cheek-bones-incr', .55), both('cheek/cheek-inner-decr', .3)),
+    mix(man(1.2), kind(C, 'male', 'young', 'max', 'average', .90), kind(C, 'male', 'old', 'max', 'average', .10), {'head/head-rectangular': .35, 'nose/nose-compression-uncompress': .25, 'nose/nose-width2-incr': .3, 'chin/chin-prominent-incr': .3, 'eyebrows/eyebrows-trans-down': .35}, both('cheek/cheek-bones-incr', .55), both('cheek/cheek-inner-decr', .3)),
     # the grey matriarch, from the Malay islands: a wide soft nose, full lips, round cheeks grown thin
-    mix(kind(Y, 'female', 'old', 'average', 'average', .62), kind(A, 'female', 'old', 'average', 'average', .22), kind(C, 'female', 'old', 'average', 'average', .16), {'nose/nose-scale-horiz-incr': .25, 'nose/nose-point-width-incr': .25, 'head/head-oval': .15, 'mouth/mouth-lowerlip-volume-incr': .3, 'mouth/mouth-upperlip-volume-incr': .25}, both('cheek/cheek-bones-incr', .45), both('eyes/eye-scale-incr', .15)),
+    mix(woman(1.15), kind(Y, 'female', 'old', 'average', 'average', .42), kind(Y, 'female', 'young', 'average', 'average', .20), kind(A, 'female', 'old', 'average', 'average', .22), kind(C, 'female', 'old', 'average', 'average', .16), {'nose/nose-scale-horiz-incr': .25, 'nose/nose-point-width-incr': .25, 'head/head-oval': .15, 'mouth/mouth-lowerlip-volume-incr': .3, 'mouth/mouth-upperlip-volume-incr': .25}, both('cheek/cheek-bones-incr', .45), both('eyes/eye-scale-incr', .15)),
 ]
 WOMEN = {1, 4, 7, 9}
 
@@ -99,8 +102,10 @@ def person(i):
     for h in np.arange(-.125, -.176, -.005):
         q = v[on & (np.abs(y - h) < .012) & (np.abs(v[:, 0]) < .1) & (v[:, 2] < .045)]; mid = (q[:, 2].max() + q[:, 2].min()) / 2; q = q[np.abs(q[:, 2] - mid) < .032]
         if len(q): slices.append((np.abs(q[:, 0]).max(), mid, h))
-    wide, cz, h = min(slices); k = step(-.095, h, y); g = 1 + ((.0475 if i in WOMEN else .064 if i in (3, 6, 8) else .058) / wide - 1) * k; v[:, 0] *= g; v[:, 2] = np.where(k > 0, (v[:, 2] - cz) * g + cz + (-.024 - cz) * k, v[:, 2])
+    wide, cz, h = min(slices); k = step(-.095, h, y); g = 1 + ((.0445 if i in WOMEN else .067 if i in (3, 6, 8) else .062) / wide - 1) * k; v[:, 0] *= g; v[:, 2] = np.where(k > 0, (v[:, 2] - cz) * g + cz + (-.024 - cz) * k, v[:, 2])
     rim = np.clip(lips * 2.2, 0, 1); jaw = low * (1 - rim) + step(.12, .55, low) * rim # the whole lower lip goes with the jaw, right to its corners
+    # shut lips meet right into the corners: without this you see the teeth there
+    mid = v[(lips > .5) & (np.abs(v[:, 0]) < .003) & (v[:, 2] > .07)][:, 1].mean(); end = np.abs(v[lips > .35][:, 0]).max(); v[:, 1] += (2 * jaw - 1) * SHUT * np.exp(-((np.abs(v[:, 0]) - end) / .0055) ** 2 - ((v[:, 1] - mid) / .008) ** 2) * (v[:, 2] > .05)
     X = np.concatenate([v, jaw[:, None], lid[:, None], lips[:, None]], 1)
     f = body[(v[body][:, :, 1].max(1) > -.262) & (np.abs(v[body][:, :, 0]).min(1) < .125)]; X1, f1 = tidy(X, f); X1, f1 = finer(X1, f1); t1 = tris(f1); n1 = facing(X1[:, :3], t1)
     m = pyfqmr.Simplify(); m.setMesh(X1[:, :3], t1); m.simplify_mesh(target_count=9800, aggressiveness=3, preserve_border=True, verbose=False); P, T, _ = m.getMesh(); P = P.astype(float); T = np.asarray(T, np.int64); N = facing(P, T)
@@ -118,11 +123,11 @@ def person(i):
     for k, mat, bone in (('helper-upper-teeth', 14, HEAD), ('helper-lower-teeth', 14, JAW), ('helper-tongue', 39, JAW)):
         x, f = tidy(X, part(k)) if 'tongue' in k else finer(*tidy(X, part(k))); t = tris(f); pieces.append(dict(v=x[:, :3], n=facing(x[:, :3], t), f=t, mat=np.full(len(x), mat, np.uint8), skin=np.tile(np.uint8([bone, bone, 255, 0]), (len(x), 1))))
     tree = cKDTree(X1[:, :3])
-    for k in [k for k in np.unique(group) if 'eyelashes' in k]:
+    for k in [k for k in np.unique(group) if 'eyelashes' in k and i in WOMEN]: # a man's are too fine to see
         x, f = tidy(X, part(k)); t = tris(f); d, at = tree.query(x[:, :3]); u = X1[at, 4]
         if u.mean() < .3: continue # the lower ones are too fine to see
-        p = X1[at, :3] + (x[:, :3] - X1[at, :3]) * .34 + n1[at] * .0002; pieces.append(dict(v=p, n=facing(p, t), f=t, mat=np.full(len(p), 3, np.uint8), skin=np.stack([np.full(len(p), LID), np.full(len(p), HEAD), np.maximum(u, .9) * 255, np.full(len(p), 255)], 1).astype(np.uint8)))
-    info = dict(eye=r, seam=sy, lip=front, corner=corner, nose=tip[:3].round(4).tolist(), chin=float(X1[(np.abs(X1[:, 0]) < .004) & (X1[:, 2] > .06) & (X1[:, 1] > -.16)][:, 1].min()), top=float(X1[:, 1].max()), wide=float(np.abs(X1[(X1[:, 1] > .03)][:, 0]).max()), neck=(float(wide), float(cz)), scale=float(s))
+        p = X1[at, :3] + (x[:, :3] - X1[at, :3]) * .50 + n1[at] * .0002; pieces.append(dict(v=p, n=facing(p, t), f=t, mat=np.full(len(p), 3, np.uint8), skin=np.stack([np.full(len(p), LID), np.full(len(p), HEAD), np.maximum(u, .9) * 255, np.full(len(p), 255)], 1).astype(np.uint8)))
+    info = dict(eye=r, seam=sy, lip=front, corner=corner, nose=tip[:3].round(4).tolist(), chin=float(X1[(np.abs(X1[:, 0]) < .004) & (X1[:, 2] > .06) & (X1[:, 1] > -.16)][:, 1].min()), top=float(X1[:, 1].max()), wide=float(np.abs(X1[(X1[:, 1] > .03)][:, 0]).max()), neck=(float(wide), float(cz)), scale=float(s), lobe=v[earL][v[earL][:, 1].argmin()].round(4).tolist())
     return pieces, info, X1[:, :3], f1
 
 def field(X, q, about):

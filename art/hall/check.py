@@ -54,7 +54,7 @@ def cloud(P, N, pts, reach=.05, only=None):
     if only is not None: ok &= only[i[:, 0]]
     return float((-s.max(1))[ok].max()) if ok.any() else -1
 
-worst = collections.defaultdict(lambda: (-1, '')); THINGS = ('goblet', 'sword', 'lantern', 'hammer', 'card'); BODY = ('robe', 'gown', 'broad', 'coat', 'stout', 'maiden', 'cloak', 'collar', 'mantle')
+worst = collections.defaultdict(lambda: (-1, '')); THINGS = ('goblet', 'sword', 'lantern', 'hammer', 'card'); BODY = ('robe', 'gown', 'broad', 'coat', 'stout', 'maiden', 'cloak', 'collar', 'stole', 'mantle')
 def note(pair, depth, where):
     if depth > worst[pair][0]: worst[pair] = (depth, where)
 for path in sys.argv[2:]:
@@ -113,7 +113,7 @@ for path in sys.argv[2:]:
                     for kb, mb, Pb in B['things']:
                         if kb != 'card': note(f"{k} in neighbour's {kb}", inside(kb, mb, P), who)
                     for kb, (Pb, Nb) in B['parts'].items(): note(f"{k} in neighbour", cloud(Pb, Nb, P), who)
-give = lambda k: SOFT * 3 if k.endswith(('collar', 'mantle')) else SOFT * 2 if 'sleeve' in k and any(b in k.split(' in ')[1] for b in BODY) else SOFT * 1.65 if 'hand' in k and any(b in k.split(' in ')[1] for b in ('head', 'hand')) else SOFT # fur gives most; then wool on wool; skin and hair
+give = lambda k: SOFT * 3 if k.endswith(('collar', 'stole', 'mantle')) else SOFT * 2 if 'sleeve' in k and any(b in k.split(' in ')[1] for b in BODY) else SOFT * 1.65 if 'hand' in k and any(b in k.split(' in ')[1] for b in ('head', 'hand')) else SOFT # fur gives most; then wool on wool; skin and hair
 bad = sorted(((d, k, w) for k, (d, w) in worst.items() if d > give(k)), reverse=True)
 for d, k, w in bad: print(f'{d * 1000:6.1f} mm  {k:38s} {w}')
 print(len(worst), 'kinds of contact looked at,', len(bad), 'deeper than', SOFT * 1000, 'mm'); sys.exit(bool(bad))

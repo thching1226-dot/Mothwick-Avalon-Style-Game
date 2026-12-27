@@ -7,7 +7,7 @@ from scipy.spatial import cKDTree
 OUT = f'{os.path.dirname(os.path.abspath(__file__))}/../../public/3d'
 meta = json.load(open(f'{OUT}/hall.json')); raw = open(f'{OUT}/hall.bin', 'rb').read(); DT = np.dtype([('p', '<u2', 3), ('ao', 'u1'), ('x', 'u1'), ('n', '<i2', 2), ('s', 'u1', 4)])
 va = np.frombuffer(raw, DT, meta['verts']); ix = np.frombuffer(raw, '<u2', meta['indices'], meta['verts'] * 16)
-KEEP = {'table': 300, 'floor': 40, 'tray': 110, 'stag': 420, 'boar': 300, 'armour': 420, 'bearskin': 200, 'briar': 1300, 'chair': 260, 'lantern': 170, 'goblet': 130, 'sword': 110, 'hand': 260, 'handR': 260, 'bayWindow': 260, 'bayBlind': 200, 'column': 90, 'rib': 90, 'web': 110, 'roast': 110, 'jug': 110, 'shield': 60, 'round': 70, 'torch': 90, 'hammer': 90, 'cloak': 240, 'collar': 240, 'mantle': 320, 'pauldron': 90, 'pauldronR': 90, 'glove': 60, 'gloveR': 60}
+KEEP = {'table': 300, 'floor': 40, 'tray': 110, 'stag': 420, 'boar': 300, 'armour': 420, 'bearskin': 200, 'briar': 1300, 'chair': 260, 'lantern': 170, 'goblet': 130, 'sword': 110, 'hand': 260, 'handR': 260, 'bayWindow': 260, 'bayBlind': 200, 'column': 90, 'rib': 90, 'web': 110, 'roast': 110, 'jug': 110, 'shield': 60, 'round': 70, 'torch': 90, 'hammer': 90, 'cloak': 240, 'collar': 240, 'stole': 200, 'mantle': 320, 'pauldron': 90, 'pauldronR': 90, 'glove': 60, 'gloveR': 60}
 for i in range(5): KEEP[f'candle{i}'] = 90
 for i in range(10): KEEP[f'p{i}'] = 560
 for k in ('robe', 'gown', 'broad', 'coat', 'stout', 'maiden'): KEEP[k] = 420

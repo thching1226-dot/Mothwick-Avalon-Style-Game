@@ -14,15 +14,15 @@ S, E, W = np.array([.182, 1.235, -.012]), np.array([.250, .985, .118]), np.array
 fwd = (W - E) / np.linalg.norm(W - E); side = np.cross([0, 1, 0], fwd); side /= np.linalg.norm(side); up = np.cross(fwd, side)
 
 FACES, ABOUT, GRIDS = heads.everyone(); GRIDS = np.ascontiguousarray(GRIDS, np.float32)
-MARKS = np.array([[a['eye'], a['seam'], a['lip'], a['nose'][1], a['nose'][2], a['chin'], a['top'], a['wide']] for a in ABOUT], np.float32)
+MARKS = np.array([[a['eye'], a['seam'], a['lip'], a['nose'][1], a['nose'][2], a['chin'], a['top'], a['wide'], *a['lobe']] for a in ABOUT], np.float32)
 def begin(lib=L): lib.heads(GRIDS.ctypes.data_as(F), MARKS.ctypes.data_as(F)); return lib.start()
 
 # ---- loose hair and fur: thin tapered blades, rooted in the sculpture and lying the way it grows
 #        how many, how long, how wide, how far it stands off, how unruly
-TUFTS = {1: (2100, .040, .0092, .36, .30), 2: (300, .018, .0055, .50, .35), 3: (640, .026, .0050, .17, .20), 4: (560, .042, .0066, .07, .10), 5: (420, .052, .0070, .08, .11), 6: (480, .034, .0056, .05, .10)}
+TUFTS = {1: (2100, .040, .0092, .36, .30), 2: (300, .018, .0055, .50, .35), 3: (640, .026, .0050, .17, .20), 4: (560, .042, .0066, .07, .10), 5: (420, .052, .0070, .08, .11), 6: (480, .034, .0056, .05, .10), 7: (1050, .040, .0112, .36, .30)}
 def flow(kind, p, n):
     x, y, z = p.T; o = np.zeros_like(p)
-    if kind == 1: o[:] = np.stack([x * 3.2, -np.ones_like(x), (z + .02) * 3.2], 1)
+    if kind in (1, 7): o[:] = np.stack([x * 3.2, -np.ones_like(x), (z + .02) * 3.2], 1)
     elif kind == 2: o[:] = -fwd * .9 + [0, -.25, 0]
     elif kind == 3: top = (y > 1.428 - .068) & (np.abs(x) < .034); o[:] = np.stack([np.where(top, np.sign(x) * 1.3, x * 5), np.where(top, -.55, -1.), np.where(top, -.35, .12)], 1)
     elif kind == 4: o[:] = np.stack([-x * 3.5, .12 - np.clip((-.02 - z) * 6, 0, 1.), -np.ones_like(x)], 1)
@@ -30,7 +30,7 @@ def flow(kind, p, n):
     else: o[:] = np.stack([x * 6, -.25 - 9 * np.clip(1.50 - y, 0, .15), -(z - .0) * 0 - .8], 1)
     o -= n * (o * n).sum(1, keepdims=True); return o / np.maximum(np.linalg.norm(o, axis=1, keepdims=True), 1e-6)
 def tufts(p, kind, seed):
-    rng = np.random.default_rng(seed); many, L_, wide, lift, wild = TUFTS[kind]; v, f, n = p['v'].astype(float), p['f'], p['n'].astype(float); a, b, c = v[f[:, 0]], v[f[:, 1]], v[f[:, 2]]; area = np.linalg.norm(np.cross(b - a, c - a), axis=1) * np.clip(p['ao'][f].mean(1) - .12, 0, .5); many = int(many * min(1, area.sum() / {1: .10, 2: .010, 3: .018, 4: .025, 5: .030, 6: .025}[kind] * 2.2)) if area.sum() > 0 else 0
+    rng = np.random.default_rng(seed); many, L_, wide, lift, wild = TUFTS[kind]; v, f, n = p['v'].astype(float), p['f'], p['n'].astype(float); a, b, c = v[f[:, 0]], v[f[:, 1]], v[f[:, 2]]; area = np.linalg.norm(np.cross(b - a, c - a), axis=1) * np.clip(p['ao'][f].mean(1) - .12, 0, .5); many = int(many * min(1, area.sum() / {1: .10, 2: .010, 3: .018, 4: .025, 5: .030, 6: .025, 7: .10}[kind] * 2.2)) if area.sum() > 0 else 0
     t = rng.choice(len(f), many, p=area / area.sum()); r = rng.dirichlet((1, 1, 1), many); at = np.einsum('ij,ijk->ik', r, v[f[t]]); m = np.einsum('ij,ijk->ik', r, n[f[t]]); m /= np.linalg.norm(m, axis=1, keepdims=True); src = f[t][np.arange(many), r.argmax(1)]
     d = flow(kind, at, m) + rng.normal(size=(many, 3)) * wild; d -= m * (d * m).sum(1, keepdims=True); d /= np.linalg.norm(d, axis=1, keepdims=True); side_ = np.cross(d, m); size = L_ * rng.uniform(.55, 1.25, many) * (np.where((at[:, 1] > 1.428 - .068) & (np.abs(at[:, 0]) < .034), .42, 1) if kind == 3 else 1); w = wide * rng.uniform(.7, 1.25, many); drop = rng.uniform(.4, 1, many)
     P, N, A, X, F_ = [], [], [], [], []; rows = ((0, 1.), (.38, .95), (.72, .60), (1, 0))
@@ -241,7 +241,7 @@ if __name__ == '__main__':
     for g in list(groups):
         p = groups[g]
         if g in ('hand', 'glove', 'pauldron') or g.startswith('sleeve'): groups[g + 'R'] = mirrored(p)
-        elif g in ('robe', 'gown', 'maiden', 'broad', 'coat', 'stout', 'cloak', 'collar', 'mantle') or g[1:].isdigit():
+        elif g in ('robe', 'gown', 'maiden', 'broad', 'coat', 'stout', 'cloak', 'collar', 'stole', 'mantle') or g[1:].isdigit():
             for k in (0, 1): p['skin'][:, k] = np.where(p['skin'][:, k] >= 64, p['skin'][:, k] - 64 + 9, p['skin'][:, k])
     groups.update(stonework())
     blob, index, meta = [], [], {}
